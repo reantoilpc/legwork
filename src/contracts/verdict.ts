@@ -33,6 +33,13 @@ export const ReviewVerdict = z
 				path: ["pass"],
 			});
 		}
+		if (verdict.fixes.length > 0) {
+			ctx.addIssue({
+				code: "custom",
+				message: "還有要再研究修正的問題，不能判定通過",
+				path: ["fixes"],
+			});
+		}
 		if (verdict.questionsForOwner.length > 0) {
 			ctx.addIssue({
 				code: "custom",
