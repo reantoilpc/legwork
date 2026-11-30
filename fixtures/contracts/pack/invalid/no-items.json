@@ -1,0 +1,14 @@
+{
+	"reason": "沒有研究項目的套件無法派出任何研究員",
+	"expectedIssuePath": "items",
+	"document": {
+		"id": "travel",
+		"title": "旅行",
+		"intakeQuestions": [
+			{ "id": "party", "text": "同行有幾位大人？小孩幾歲？" }
+		],
+		"items": [],
+		"integratorRubric": "檢查時間衝突",
+		"outputFormat": "itinerary"
+	}
+}

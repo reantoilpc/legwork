@@ -1,0 +1,15 @@
+{
+	"formatVersion": 0,
+	"checks": [
+		{
+			"todoId": "buy-zoo-ticket",
+			"done": true,
+			"updatedAt": "2027-02-28T10:05:00+08:00"
+		},
+		{
+			"todoId": "offline-maps",
+			"done": false,
+			"updatedAt": "2027-03-01T21:00:00+08:00"
+		}
+	]
+}

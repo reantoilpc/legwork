@@ -1,0 +1,19 @@
+{
+	"reason": "個資最小化：需求清單不收小孩姓名，只寫年紀",
+	"expectedIssuePath": "requirements.0.childName",
+	"document": {
+		"requirements": [
+			{
+				"id": "kid-nap",
+				"text": "小孩 4 歲，每天 13:00–15:00 回飯店休息",
+				"appliesTo": ["*"],
+				"childName": "小明"
+			}
+		],
+		"budget": {
+			"amount": 80000,
+			"currency": "TWD",
+			"covers": "機票與住宿以外的所有花費"
+		}
+	}
+}

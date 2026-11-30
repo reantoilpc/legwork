@@ -1,0 +1,20 @@
+{
+	"reason": "來源必須是可點開查證的網址，不接受「某部落格」這類描述",
+	"expectedIssuePath": "entries.0.sources.0.url",
+	"document": {
+		"summary": "上野一帶景點",
+		"entries": [
+			{
+				"name": "上野動物園",
+				"detail": "9:30–17:00 開園，週一休園",
+				"status": "verified",
+				"sources": [
+					{
+						"url": "某個親子部落格",
+						"retrievedAt": "2026-11-30T10:15:00+08:00"
+					}
+				]
+			}
+		]
+	}
+}

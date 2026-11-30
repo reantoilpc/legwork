@@ -1,0 +1,10 @@
+{
+	"reason": "逐條檢查都要寫出依據，不能只打勾",
+	"expectedIssuePath": "checks.0.evidence",
+	"document": {
+		"pass": true,
+		"checks": [{ "requirementId": "kid-nap", "met": true, "evidence": "" }],
+		"fixes": [],
+		"questionsForOwner": []
+	}
+}

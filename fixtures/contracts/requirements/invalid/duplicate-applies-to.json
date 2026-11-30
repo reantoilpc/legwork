@@ -1,0 +1,18 @@
+{
+	"reason": "同一條需求重複列出同一個研究項目，代表清單整理有誤",
+	"expectedIssuePath": "requirements.0.appliesTo.1",
+	"document": {
+		"requirements": [
+			{
+				"id": "kid-nap",
+				"text": "每天 13:00–15:00 回飯店休息",
+				"appliesTo": ["sights", "sights"]
+			}
+		],
+		"budget": {
+			"amount": 80000,
+			"currency": "TWD",
+			"covers": "機票與住宿以外的所有花費"
+		}
+	}
+}

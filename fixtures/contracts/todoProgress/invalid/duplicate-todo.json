@@ -1,0 +1,19 @@
+{
+	"reason": "同一項待辦只能有一筆勾選狀態，否則無法判斷哪一筆才是最新的",
+	"expectedIssuePath": "checks.1.todoId",
+	"document": {
+		"formatVersion": 0,
+		"checks": [
+			{
+				"todoId": "offline-maps",
+				"done": true,
+				"updatedAt": "2027-03-01T21:00:00+08:00"
+			},
+			{
+				"todoId": "offline-maps",
+				"done": false,
+				"updatedAt": "2027-03-02T08:00:00+08:00"
+			}
+		]
+	}
+}

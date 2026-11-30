@@ -1,0 +1,21 @@
+{
+	"reason": "同一條需求只能檢查一次，否則可能一條說達成、一條說沒達成",
+	"expectedIssuePath": "checks.1.requirementId",
+	"document": {
+		"pass": false,
+		"checks": [
+			{
+				"requirementId": "kid-nap",
+				"met": true,
+				"evidence": "每天 12:30 前回飯店"
+			},
+			{
+				"requirementId": "kid-nap",
+				"met": false,
+				"evidence": "D2 下午沒有回飯店"
+			}
+		],
+		"fixes": ["D2 下午改回飯店休息"],
+		"questionsForOwner": []
+	}
+}

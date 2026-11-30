@@ -1,0 +1,21 @@
+{
+	"reason": "第一版只支援行程資料一種輸出格式",
+	"expectedIssuePath": "outputFormat",
+	"document": {
+		"id": "travel",
+		"title": "旅行",
+		"intakeQuestions": [
+			{ "id": "party", "text": "同行有幾位大人？小孩幾歲？" }
+		],
+		"items": [
+			{
+				"id": "sights",
+				"title": "景點與時段",
+				"researchBrief": "適合帶小孩的程度與開放時間",
+				"rubric": "每個景點都要有開放時間來源"
+			}
+		],
+		"integratorRubric": "檢查時間衝突",
+		"outputFormat": "checklist"
+	}
+}
