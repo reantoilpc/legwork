@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
 	Amount,
+	duplicateMessage,
 	Id,
 	NonEmptyText,
 	reportDuplicates,
@@ -24,7 +25,7 @@ const Requirement = z.strictObject({
 			reportRepeatedValues(
 				ids.map((id, index) => ({ value: id, path: [index] })),
 				ctx,
-				(id) => `研究項目「${id}」重複`,
+				duplicateMessage("研究項目"),
 			);
 		}),
 });
