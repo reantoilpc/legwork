@@ -20,6 +20,8 @@ export const PackDefinition = z
 		intakeQuestions: z.array(IntakeQuestion),
 		items: z.array(ResearchItem).min(1),
 		integratorRubric: NonEmptyText,
+		// 第一版只有旅行套件，統整結果一律是行程資料
+		outputFormat: z.enum(["itinerary"]),
 		lessons: z.string().optional(),
 	})
 	.superRefine((pack, ctx) => {

@@ -1,0 +1,20 @@
+{
+	"reason": "套件必須指定輸出格式，統整結果才知道要產出哪一種資料",
+	"expectedIssuePath": "outputFormat",
+	"document": {
+		"id": "travel",
+		"title": "旅行",
+		"intakeQuestions": [
+			{ "id": "party", "text": "同行有幾位大人？小孩幾歲？" }
+		],
+		"items": [
+			{
+				"id": "sights",
+				"title": "景點與時段",
+				"researchBrief": "適合帶小孩的程度與開放時間",
+				"rubric": "每個景點都要有開放時間來源"
+			}
+		],
+		"integratorRubric": "檢查時間衝突"
+	}
+}

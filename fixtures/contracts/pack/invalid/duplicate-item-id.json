@@ -21,6 +21,7 @@
 				"rubric": "附來源"
 			}
 		],
-		"integratorRubric": "檢查時間衝突"
+		"integratorRubric": "檢查時間衝突",
+		"outputFormat": "itinerary"
 	}
 }

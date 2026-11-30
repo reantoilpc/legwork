@@ -28,15 +28,15 @@ npm ci
 
 引擎、Workflow 與網站共用的資料格式定義在 `src/contracts/`（以 zod 撰寫）：
 
-| 種類           | 用途                                       |
-| -------------- | ------------------------------------------ |
-| `requirements` | 已確認的需求清單與總預算                   |
-| `pack`         | 領域套件定義（題庫、研究項目、審核標準）   |
-| `research`     | 研究員的研究結果                           |
-| `verdict`      | 審核員一號的逐條審核結果                   |
-| `integration`  | 審核員二號的統整結果（內含行程資料與缺漏） |
-| `itinerary`    | 行程資料，網站唯一的資料來源               |
-| `todoProgress` | 行前待辦的勾選狀態，與行程資料分開存放     |
+| 種類           | 用途                                               |
+| -------------- | -------------------------------------------------- |
+| `requirements` | 已確認的需求清單與總預算                           |
+| `pack`         | 領域套件定義（題庫、研究項目、審核標準、輸出格式） |
+| `research`     | 研究員的研究結果                                   |
+| `verdict`      | 審核員一號的逐條審核結果                           |
+| `integration`  | 審核員二號的統整結果（內含行程資料與缺漏）         |
+| `itinerary`    | 行程資料，網站唯一的資料來源                       |
+| `todoProgress` | 行前待辦的勾選狀態，與行程資料分開存放             |
 
 - `validate(kind, data)`：驗證資料，回傳 `{ ok, value }` 或 `{ ok: false, issues }`。
 - `toWorkflowSchema(kind)`：轉成 Workflow `agent({ schema })` 可用的 JSON Schema。跨欄位規則（id 唯一、已查證須附來源等）無法以 JSON Schema 表達，拿到 agent 輸出後仍要再呼叫 `validate`。

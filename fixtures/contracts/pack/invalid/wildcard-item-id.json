@@ -10,6 +10,7 @@
 		"items": [
 			{ "id": "*", "title": "全部", "researchBrief": "全部", "rubric": "全部" }
 		],
-		"integratorRubric": "檢查時間衝突"
+		"integratorRubric": "檢查時間衝突",
+		"outputFormat": "itinerary"
 	}
 }

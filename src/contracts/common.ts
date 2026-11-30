@@ -16,13 +16,14 @@ export const Amount = z.strictObject({
 // 含時區的 ISO 8601 時間，例如 2026-11-30T10:15:00+08:00
 export const Timestamp = z.iso.datetime({ offset: true });
 
+// 協定只比對 http 或 https，連結要能被家人直接點開查證
+export const WebLink = z.url({ protocol: /^https?$/ });
+
 export const Source = z.strictObject({
-	// 只接受 http 與 https，來源要能被家人點開查證
-	url: z.url({ protocol: /^https?$/ }),
+	url: WebLink,
 	retrievedAt: Timestamp,
 });
 
-/** 標為已查證卻沒有來源時回報在 sources 欄位。 */
 export function requireSourceWhenVerified(
 	info: { status: string; sources: readonly unknown[] },
 	ctx: z.RefinementCtx,
@@ -36,23 +37,39 @@ export function requireSourceWhenVerified(
 	}
 }
 
-/** 對陣列中重複的鍵值各回報一次，路徑指向後出現的那一筆。 */
+type IssuePath = readonly (string | number)[];
+
+/** 對重複出現的值各回報一次，路徑指向後出現的那一筆。 */
+export function reportRepeatedValues(
+	entries: readonly { value: string; path: IssuePath }[],
+	ctx: z.RefinementCtx,
+	message: (value: string) => string,
+): void {
+	const seen = new Set<string>();
+	for (const { value, path } of entries) {
+		if (seen.has(value)) {
+			ctx.addIssue({
+				code: "custom",
+				message: message(value),
+				path: [...path],
+			});
+		}
+		seen.add(value);
+	}
+}
+
 export function reportDuplicates<K extends string>(
 	items: readonly Record<K, string>[],
 	key: K,
 	ctx: z.RefinementCtx,
-	pathPrefix: readonly (string | number)[],
+	pathPrefix: IssuePath,
 ): void {
-	const seen = new Set<string>();
-	items.forEach((item, index) => {
-		const value = item[key];
-		if (seen.has(value)) {
-			ctx.addIssue({
-				code: "custom",
-				message: `${key}「${value}」重複`,
-				path: [...pathPrefix, index, key],
-			});
-		}
-		seen.add(value);
-	});
+	reportRepeatedValues(
+		items.map((item, index) => ({
+			value: item[key],
+			path: [...pathPrefix, index, key],
+		})),
+		ctx,
+		(value) => `${key}「${value}」重複`,
+	);
 }

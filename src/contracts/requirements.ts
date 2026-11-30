@@ -1,16 +1,31 @@
 import { z } from "zod";
-import { Amount, Id, NonEmptyText, reportDuplicates } from "./common.js";
+import {
+	Amount,
+	Id,
+	NonEmptyText,
+	reportDuplicates,
+	reportRepeatedValues,
+} from "./common.js";
 
 export const ALL_ITEMS = "*";
+
+export const ResearchItemRef = z.union([z.literal(ALL_ITEMS), Id]);
 
 const Requirement = z.strictObject({
 	id: Id,
 	text: NonEmptyText,
 	appliesTo: z
-		.array(z.union([z.literal(ALL_ITEMS), Id]))
+		.array(ResearchItemRef)
 		.min(1)
 		.refine((ids) => !ids.includes(ALL_ITEMS) || ids.length === 1, {
 			message: `「${ALL_ITEMS}」代表全部研究項目，不能和其他項目並列`,
+		})
+		.superRefine((ids, ctx) => {
+			reportRepeatedValues(
+				ids.map((id, index) => ({ value: id, path: [index] })),
+				ctx,
+				(id) => `研究項目「${id}」重複`,
+			);
 		}),
 });
 

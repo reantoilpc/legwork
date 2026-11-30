@@ -8,6 +8,7 @@
 			{ "id": "party", "text": "同行有幾位大人？小孩幾歲？" }
 		],
 		"items": [],
-		"integratorRubric": "檢查時間衝突"
+		"integratorRubric": "檢查時間衝突",
+		"outputFormat": "itinerary"
 	}
 }

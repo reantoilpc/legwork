@@ -4,9 +4,11 @@ import {
 	Id,
 	NonEmptyText,
 	reportDuplicates,
+	reportRepeatedValues,
 	requireSourceWhenVerified,
 	Source,
 	Timestamp,
+	WebLink,
 } from "./common.js";
 
 const IsoDate = z.iso.date();
@@ -30,8 +32,6 @@ function isKnownTimeZone(timeZone: string): boolean {
 // 國碼、數字、空白、連字號與括號組成的電話，例如 +81-3-0000-0000、110
 const Phone = z.string().regex(/^\+?[0-9][0-9 ()-]*$/);
 
-const WebLink = z.url({ protocol: /^https?$/ });
-
 const Coordinates = z.strictObject({
 	lat: z.number().min(-90).max(90),
 	lng: z.number().min(-180).max(180),
@@ -47,11 +47,22 @@ const Place = z.strictObject({
 });
 
 /** 當地幣別與本國幣別並列；兩者都由同一天的匯率換算。 */
-const Money = z.strictObject({
-	local: Amount,
-	home: Amount,
-	rateDate: IsoDate,
-});
+const Money = z
+	.strictObject({
+		local: Amount,
+		home: Amount,
+		rateDate: IsoDate,
+	})
+	.superRefine((money, ctx) => {
+		// 第一版不支援國內旅行，兩種幣別相同只可能是填錯
+		if (money.local.currency === money.home.currency) {
+			ctx.addIssue({
+				code: "custom",
+				message: "當地幣別與本國幣別不能相同",
+				path: ["home", "currency"],
+			});
+		}
+	});
 
 const BookingSource = z.strictObject({ bookingId: Id });
 
@@ -158,29 +169,39 @@ const RainPlan = z.strictObject({
 	provenance: Provenance,
 });
 
-const TimelineEntry = z.strictObject({
-	id: Id,
-	start: ClockTime,
-	end: ClockTime.optional(),
-	kind: z.enum([
-		"sight",
-		"meal",
-		"shopping",
-		"transit",
-		"rest",
-		"lodging",
-		"other",
-	]),
-	title: NonEmptyText,
-	titleLocal: NonEmptyText.optional(),
-	place: Place.optional(),
-	/** 從上一站到這一站的交通。 */
-	getThere: Transport.optional(),
-	cost: Money.optional(),
-	rainPlan: RainPlan.optional(),
-	note: NonEmptyText.optional(),
-	provenance: Provenance,
-});
+const TimelineEntry = z
+	.strictObject({
+		id: Id,
+		start: ClockTime,
+		end: ClockTime.optional(),
+		kind: z.enum([
+			"sight",
+			"meal",
+			"shopping",
+			"transit",
+			"rest",
+			"lodging",
+			"other",
+		]),
+		title: NonEmptyText,
+		titleLocal: NonEmptyText.optional(),
+		place: Place.optional(),
+		/** 從上一站到這一站的交通。 */
+		getThere: Transport.optional(),
+		cost: Money.optional(),
+		rainPlan: RainPlan.optional(),
+		note: NonEmptyText.optional(),
+		provenance: Provenance,
+	})
+	.superRefine((entry, ctx) => {
+		if (entry.end !== undefined && entry.end < entry.start) {
+			ctx.addIssue({
+				code: "custom",
+				message: "結束時間早於開始時間",
+				path: ["end"],
+			});
+		}
+	});
 
 const Weather = z.strictObject({
 	/** climate：離出發超過預報範圍時的歷年平均；forecast：每日預報。 */
@@ -235,23 +256,27 @@ export const Itinerary = z
 			});
 		}
 
-		const seenDates = new Set<string>();
-		itinerary.days.forEach((day, index) => {
-			if (day.date < trip.startDate || day.date > trip.endDate) {
+		const datedDays = itinerary.days.map((day, index) => ({
+			value: day.date,
+			path: ["days", index, "date"],
+		}));
+		const isWithinTrip = (date: string) =>
+			date >= trip.startDate && date <= trip.endDate;
+		for (const { value, path } of datedDays) {
+			if (!isWithinTrip(value)) {
 				ctx.addIssue({
 					code: "custom",
 					message: "日期不在旅行起訖日之間",
-					path: ["days", index, "date"],
-				});
-			} else if (seenDates.has(day.date)) {
-				ctx.addIssue({
-					code: "custom",
-					message: `${day.date} 出現不只一次`,
-					path: ["days", index, "date"],
+					path,
 				});
 			}
-			seenDates.add(day.date);
-		});
+		}
+		// 超出起訖日的日期已經回報過，不再重複回報為日期重複
+		reportRepeatedValues(
+			datedDays.filter(({ value }) => isWithinTrip(value)),
+			ctx,
+			(date) => `${date} 出現不只一次`,
+		);
 
 		reportDuplicates(itinerary.practicalInfo, "id", ctx, ["practicalInfo"]);
 		reportDuplicates(itinerary.bookings, "id", ctx, ["bookings"]);
@@ -267,19 +292,16 @@ function reportDuplicateTimelineIds(
 	ctx: z.RefinementCtx,
 ): void {
 	// 時間軸項目的 id 要整趟唯一，不只是單日內唯一，修改與重排才能精準指到某一項
-	const seen = new Set<string>();
-	days.forEach((day, dayIndex) => {
-		day.timeline.forEach((entry, entryIndex) => {
-			if (seen.has(entry.id)) {
-				ctx.addIssue({
-					code: "custom",
-					message: `id「${entry.id}」重複`,
-					path: ["days", dayIndex, "timeline", entryIndex, "id"],
-				});
-			}
-			seen.add(entry.id);
-		});
-	});
+	reportRepeatedValues(
+		days.flatMap((day, dayIndex) =>
+			day.timeline.map((entry, entryIndex) => ({
+				value: entry.id,
+				path: ["days", dayIndex, "timeline", entryIndex, "id"],
+			})),
+		),
+		ctx,
+		(id) => `id「${id}」重複`,
+	);
 }
 
 function reportUnknownBookingSources(

@@ -30,5 +30,6 @@
 		}
 	],
 	"integratorRubric": "檢查時間衝突、移動時間、營業與休館日、小孩作息與預算",
+	"outputFormat": "itinerary",
 	"lessons": "櫻花季熱門景點上午 9 點前抵達"
 }

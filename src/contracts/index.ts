@@ -18,7 +18,7 @@ const contracts = {
 } satisfies Record<string, z.ZodType>;
 
 export type ContractKind = keyof typeof contracts;
-export type ContractOf<K extends ContractKind> = z.infer<(typeof contracts)[K]>;
+type ContractOf<K extends ContractKind> = z.infer<(typeof contracts)[K]>;
 
 export const contractKinds = Object.keys(contracts) as ContractKind[];
 
