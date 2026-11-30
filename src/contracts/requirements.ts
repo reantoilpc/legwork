@@ -7,7 +7,7 @@ import {
 	reportRepeatedValues,
 } from "./common.js";
 
-export const ALL_ITEMS = "*";
+const ALL_ITEMS = "*";
 
 export const ResearchItemRef = z.union([z.literal(ALL_ITEMS), Id]);
 

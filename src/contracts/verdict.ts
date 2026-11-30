@@ -18,11 +18,26 @@ export const ReviewVerdict = z
 	})
 	.superRefine((verdict, ctx) => {
 		reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);
-		if (verdict.pass && verdict.checks.some((check) => !check.met)) {
+		if (!verdict.pass) return;
+		if (verdict.checks.length === 0) {
+			ctx.addIssue({
+				code: "custom",
+				message: "沒有逐條檢查任何需求，不能判定通過",
+				path: ["checks"],
+			});
+		}
+		if (verdict.checks.some((check) => !check.met)) {
 			ctx.addIssue({
 				code: "custom",
 				message: "有需求沒有達成，不能判定通過",
 				path: ["pass"],
+			});
+		}
+		if (verdict.questionsForOwner.length > 0) {
+			ctx.addIssue({
+				code: "custom",
+				message: "還有要問擁有者的問題，不能判定通過",
+				path: ["questionsForOwner"],
 			});
 		}
 	});

@@ -37,7 +37,12 @@ export function requireSourceWhenVerified(
 	}
 }
 
-type IssuePath = readonly (string | number)[];
+export type IssuePath = readonly (string | number)[];
+
+export const duplicateMessage =
+	(label: string) =>
+	(value: string): string =>
+		`${label}「${value}」重複`;
 
 /** 對重複出現的值各回報一次，路徑指向後出現的那一筆。 */
 export function reportRepeatedValues(
@@ -70,6 +75,6 @@ export function reportDuplicates<K extends string>(
 			path: [...pathPrefix, index, key],
 		})),
 		ctx,
-		(value) => `${key}「${value}」重複`,
+		duplicateMessage(key),
 	);
 }

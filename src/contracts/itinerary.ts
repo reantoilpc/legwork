@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
 	Amount,
+	duplicateMessage,
 	Id,
+	type IssuePath,
 	NonEmptyText,
 	reportDuplicates,
 	reportRepeatedValues,
@@ -203,14 +205,19 @@ const TimelineEntry = z
 				path: ["endsNextDay"],
 			});
 		}
-		if (
-			entry.end !== undefined &&
-			entry.end < entry.start &&
-			!entry.endsNextDay
-		) {
+		if (entry.end === undefined) return;
+		if (!entry.endsNextDay && entry.end < entry.start) {
 			ctx.addIssue({
 				code: "custom",
 				message: "結束時間早於開始時間；跨午夜的項目請標記隔天結束",
+				path: ["end"],
+			});
+		}
+		if (entry.endsNextDay && entry.end >= entry.start) {
+			ctx.addIssue({
+				code: "custom",
+				message:
+					"標記隔天結束時，結束時間必須早於開始時間（項目不可超過 24 小時）",
 				path: ["end"],
 			});
 		}
@@ -313,7 +320,7 @@ function reportDuplicateTimelineIds(
 			})),
 		),
 		ctx,
-		(id) => `id「${id}」重複`,
+		duplicateMessage("id"),
 	);
 }
 
@@ -322,10 +329,7 @@ function reportUnknownBookingSources(
 	ctx: z.RefinementCtx,
 ): void {
 	const bookingIds = new Set(itinerary.bookings.map((booking) => booking.id));
-	const check = (
-		provenance: z.infer<typeof Provenance>,
-		path: (string | number)[],
-	) => {
+	const check = (provenance: z.infer<typeof Provenance>, path: IssuePath) => {
 		provenance.sources.forEach((source, index) => {
 			if ("bookingId" in source && !bookingIds.has(source.bookingId)) {
 				ctx.addIssue({

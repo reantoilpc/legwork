@@ -1,0 +1,10 @@
+{
+	"reason": "沒有逐條檢查任何需求就判定通過",
+	"expectedIssuePath": "checks",
+	"document": {
+		"pass": true,
+		"checks": [],
+		"fixes": [],
+		"questionsForOwner": []
+	}
+}
