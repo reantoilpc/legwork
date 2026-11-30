@@ -174,6 +174,8 @@ const TimelineEntry = z
 		id: Id,
 		start: ClockTime,
 		end: ClockTime.optional(),
+		/** 夜間交通等跨午夜的項目：結束時間屬於隔天。 */
+		endsNextDay: z.literal(true).optional(),
 		kind: z.enum([
 			"sight",
 			"meal",
@@ -194,10 +196,21 @@ const TimelineEntry = z
 		provenance: Provenance,
 	})
 	.superRefine((entry, ctx) => {
-		if (entry.end !== undefined && entry.end < entry.start) {
+		if (entry.endsNextDay && entry.end === undefined) {
 			ctx.addIssue({
 				code: "custom",
-				message: "結束時間早於開始時間",
+				message: "標記隔天結束時必須填結束時間",
+				path: ["endsNextDay"],
+			});
+		}
+		if (
+			entry.end !== undefined &&
+			entry.end < entry.start &&
+			!entry.endsNextDay
+		) {
+			ctx.addIssue({
+				code: "custom",
+				message: "結束時間早於開始時間；跨午夜的項目請標記隔天結束",
 				path: ["end"],
 			});
 		}
