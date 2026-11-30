@@ -26,4 +26,4 @@ npm ci
 
 ## 持續整合
 
-`.github/workflows/ci.yml` 會在 push 與 pull request 時依序執行 lint、型別檢查與測試，結果顯示在 PR 的檢查欄位。
+`.github/workflows/ci.yml` 會在 pull request 與 push 到 main 時依序執行 lint、型別檢查與測試，結果顯示在 PR 的檢查欄位。
