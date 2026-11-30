@@ -24,6 +24,8 @@ npm ci
 | `npm run format`    | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
 | `npm run typecheck` | 以 TypeScript（strict）做型別檢查             |
 
+Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號。
+
 ## 資料格式
 
 引擎、Workflow 與網站共用的資料格式定義在 `src/contracts/`（以 zod 撰寫）：

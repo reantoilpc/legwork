@@ -12,9 +12,10 @@
 1. **skill 的指示能啟動 Workflow**。使用者輸入 `/legwork-probe`，或用自然語言「跑 legwork 探針」讓 Claude 自己判斷要用這個 skill，兩種方式都成功啟動了 Workflow。
 2. **放在 repo `.claude/workflows/` 的具名 Workflow 能以名稱執行**。呼叫方式是 `Workflow({name: "legwork-probe"})`，`args` 也有正確傳進腳本。
 3. **新增的 skill 和 Workflow 要開新的工作階段才會被載入**。工作階段開著的時候才新增檔案，會出現 `Workflow "legwork-probe" not found` 和 `Unknown skill`；用 `scriptPath` 指定路徑則可以馬上執行。
-4. **沒有 allow 規則時要審閱**：
+4. **default 權限模式下，沒有 allow 規則時要審閱**：
    - 互動模式會跳出「Run a dynamic workflow?」審閱畫面，內嵌腳本和具名 Workflow 都一樣。
    - 非互動模式會直接拒絕，錯誤是 `Review dynamic workflow before running`。
+   - auto 權限模式則不需要規則就會放行，不論是互動還是非互動（第 3～6 列）。
 5. **只有具名 Workflow 能記住核准**：
    - 內嵌腳本的審閱畫面只有「Yes, run it／View raw script／No」三個選項。在同一個工作階段跑第二次，還是會再問一次。
    - 具名 Workflow 多了一個選項「Yes, and don't ask again for legwork-probe in <專案路徑>」。選了之後，Claude Code 會在 `.claude/settings.local.json` 寫入 `Workflow(legwork-probe)`，之後再執行就不會問。
@@ -31,7 +32,7 @@
   - 腳本可以單獨測試，#13 打包成具名 Workflow 時也不必改 skill。
 - **setup（#44～#47）預先寫好權限規則**：在私有資料 repo 的 `.claude/settings.json` 寫入 `Workflow(legwork-plan)`。
   - 不要寫全面放行的 `Workflow`，以免連其他 Workflow 一起放行。
-  - 互動模式下，就算沒有這條規則，使用者第一次選「don't ask again」也能補上。但無人值守時（#4、#5）沒有人能按，會直接被拒絕，所以一定要預先寫好。#4、#5 的實測要用同一條規則再驗證一次。
+  - 互動模式下，就算沒有這條規則，使用者第一次選「don't ask again」也能補上。但無人值守時（#4、#5）沒有人能按：在 default 模式下會直接被拒絕，所以一定要預先寫好；在 auto 模式下雖然會放行，但等於所有 Workflow 都不經審閱，不能拿來代替這條規則。#4、#5 的實測要用同一條規則再驗證一次。
 - **提醒開新工作階段**：plugin 更新、加入新的 Workflow 或 skill 之後，要提醒使用者開新的工作階段。
 
 ## 實測明細
