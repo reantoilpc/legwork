@@ -1,0 +1,22 @@
+{
+	"pass": true,
+	"checks": [
+		{
+			"requirementId": "kid-nap",
+			"met": true,
+			"evidence": "每天 12:30 前離開景點回飯店"
+		},
+		{
+			"requirementId": "max-two-sights",
+			"met": true,
+			"evidence": "每天只安排上午一個、傍晚一個景點"
+		},
+		{
+			"requirementId": "within-budget",
+			"met": true,
+			"evidence": "門票合計約 JPY 6,000，遠低於預算"
+		}
+	],
+	"fixes": [],
+	"questionsForOwner": []
+}

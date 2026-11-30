@@ -1,0 +1,14 @@
+{
+	"reason": "總預算要是結構化的金額與幣別，預算審核才能計算",
+	"expectedIssuePath": "budget",
+	"document": {
+		"requirements": [
+			{
+				"id": "kid-nap",
+				"text": "每天 13:00–15:00 回飯店休息",
+				"appliesTo": ["*"]
+			}
+		],
+		"budget": "台幣八萬"
+	}
+}

@@ -1,0 +1,29 @@
+{
+	"requirements": [
+		{
+			"id": "kid-nap",
+			"text": "小孩 4 歲，每天 13:00–15:00 回飯店休息",
+			"appliesTo": ["*"]
+		},
+		{
+			"id": "max-two-sights",
+			"text": "每天最多 2 個主要景點",
+			"appliesTo": ["sights", "transport"]
+		},
+		{
+			"id": "no-raw-food",
+			"text": "不吃生食",
+			"appliesTo": ["restaurants"]
+		},
+		{
+			"id": "within-budget",
+			"text": "機票與住宿以外的總花費不超過預算",
+			"appliesTo": ["*"]
+		}
+	],
+	"budget": {
+		"amount": 80000,
+		"currency": "TWD",
+		"covers": "機票與住宿以外的所有花費"
+	}
+}

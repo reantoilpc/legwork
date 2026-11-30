@@ -1,0 +1,17 @@
+{
+	"pass": false,
+	"checks": [
+		{
+			"requirementId": "kid-nap",
+			"met": false,
+			"evidence": "D2 下午 14:00 安排了晴空塔，與午睡時間衝突"
+		},
+		{
+			"requirementId": "no-raw-food",
+			"met": true,
+			"evidence": "推薦餐廳都有熟食選項"
+		}
+	],
+	"fixes": ["D2 晴空塔改到 16:00 以後，或改到上午"],
+	"questionsForOwner": ["晴空塔若只剩下午時段，可以接受小孩當天不午睡嗎？"]
+}

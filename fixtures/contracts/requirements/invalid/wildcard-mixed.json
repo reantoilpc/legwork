@@ -1,0 +1,18 @@
+{
+	"reason": "「*」代表全部研究項目，不能和個別項目混用，否則語意不明",
+	"expectedIssuePath": "requirements.0.appliesTo",
+	"document": {
+		"requirements": [
+			{
+				"id": "kid-nap",
+				"text": "每天 13:00–15:00 回飯店休息",
+				"appliesTo": ["*", "restaurants"]
+			}
+		],
+		"budget": {
+			"amount": 80000,
+			"currency": "TWD",
+			"covers": "機票與住宿以外的所有花費"
+		}
+	}
+}

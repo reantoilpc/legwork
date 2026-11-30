@@ -1,0 +1,15 @@
+{
+	"reason": "「*」保留給需求清單代表全部研究項目，不能當研究項目 id",
+	"expectedIssuePath": "items.0.id",
+	"document": {
+		"id": "travel",
+		"title": "旅行",
+		"intakeQuestions": [
+			{ "id": "party", "text": "同行有幾位大人？小孩幾歲？" }
+		],
+		"items": [
+			{ "id": "*", "title": "全部", "researchBrief": "全部", "rubric": "全部" }
+		],
+		"integratorRubric": "檢查時間衝突"
+	}
+}

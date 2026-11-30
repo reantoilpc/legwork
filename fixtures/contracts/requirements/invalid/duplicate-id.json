@@ -1,0 +1,19 @@
+{
+	"reason": "需求 id 必須穩定且唯一，審核員逐條打勾時才對得上",
+	"expectedIssuePath": "requirements.1.id",
+	"document": {
+		"requirements": [
+			{
+				"id": "kid-nap",
+				"text": "每天 13:00–15:00 回飯店休息",
+				"appliesTo": ["*"]
+			},
+			{ "id": "kid-nap", "text": "不吃生食", "appliesTo": ["restaurants"] }
+		],
+		"budget": {
+			"amount": 80000,
+			"currency": "TWD",
+			"covers": "機票與住宿以外的所有花費"
+		}
+	}
+}

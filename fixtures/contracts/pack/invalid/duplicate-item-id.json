@@ -1,0 +1,26 @@
+{
+	"reason": "研究項目 id 必須唯一，需求的 appliesTo 才能對應到唯一的項目",
+	"expectedIssuePath": "items.1.id",
+	"document": {
+		"id": "travel",
+		"title": "旅行",
+		"intakeQuestions": [
+			{ "id": "party", "text": "同行有幾位大人？小孩幾歲？" }
+		],
+		"items": [
+			{
+				"id": "sights",
+				"title": "景點與時段",
+				"researchBrief": "開放時間",
+				"rubric": "附來源"
+			},
+			{
+				"id": "sights",
+				"title": "景點（重複）",
+				"researchBrief": "開放時間",
+				"rubric": "附來源"
+			}
+		],
+		"integratorRubric": "檢查時間衝突"
+	}
+}

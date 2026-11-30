@@ -1,0 +1,20 @@
+{
+	"reason": "研究員只能回報已查證或推論；「待確認」是複查發現變動時才由引擎標記",
+	"expectedIssuePath": "entries.0.status",
+	"document": {
+		"summary": "上野一帶景點",
+		"entries": [
+			{
+				"name": "上野動物園",
+				"detail": "9:30–17:00 開園，週一休園",
+				"status": "unconfirmed",
+				"sources": [
+					{
+						"url": "https://www.tokyo-zoo.net/zoo/ueno/",
+						"retrievedAt": "2026-11-30T10:15:00+08:00"
+					}
+				]
+			}
+		]
+	}
+}

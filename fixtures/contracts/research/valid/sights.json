@@ -1,0 +1,39 @@
+{
+	"summary": "上野一帶適合 4 歲小孩的景點，雨天可改室內",
+	"entries": [
+		{
+			"name": "上野動物園",
+			"nameLocal": "恩賜上野動物園",
+			"detail": "9:30–17:00 開園，週一休園；入園 13 時後人潮較少",
+			"status": "verified",
+			"sources": [
+				{
+					"url": "https://www.tokyo-zoo.net/zoo/ueno/",
+					"retrievedAt": "2026-11-30T10:15:00+08:00"
+				}
+			]
+		},
+		{
+			"name": "國立科學博物館",
+			"nameLocal": "国立科学博物館",
+			"detail": "室內展館，可作為雨天備案",
+			"status": "verified",
+			"sources": [
+				{
+					"url": "https://www.kahaku.go.jp/",
+					"retrievedAt": "2026-11-30T10:20:00+08:00"
+				},
+				{
+					"url": "https://www.gotokyo.org/tw/spot/56/index.html",
+					"retrievedAt": "2026-11-30T10:22:00+08:00"
+				}
+			]
+		},
+		{
+			"name": "不忍池",
+			"detail": "從動物園步行可到，推論適合飯後散步，未找到官方說明",
+			"status": "inferred",
+			"sources": []
+		}
+	]
+}

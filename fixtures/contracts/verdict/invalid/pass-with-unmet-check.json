@@ -1,0 +1,21 @@
+{
+	"reason": "有任何一條沒有達成就不能判定通過",
+	"expectedIssuePath": "pass",
+	"document": {
+		"pass": true,
+		"checks": [
+			{
+				"requirementId": "kid-nap",
+				"met": true,
+				"evidence": "每天 12:30 前回飯店"
+			},
+			{
+				"requirementId": "no-raw-food",
+				"met": false,
+				"evidence": "推薦了生魚片專賣店"
+			}
+		],
+		"fixes": [],
+		"questionsForOwner": []
+	}
+}

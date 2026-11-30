@@ -1,0 +1,15 @@
+{
+	"reason": "標為已查證就必須附至少一個來源，否則應標為推論",
+	"expectedIssuePath": "entries.0.sources",
+	"document": {
+		"summary": "上野一帶景點",
+		"entries": [
+			{
+				"name": "上野動物園",
+				"detail": "9:30–17:00 開園，週一休園",
+				"status": "verified",
+				"sources": []
+			}
+		]
+	}
+}

@@ -1,0 +1,8 @@
+{
+	"reason": "每筆勾選都要記錄時間，日後多支手機同步時才能以最新的為準",
+	"expectedIssuePath": "checks.0.updatedAt",
+	"document": {
+		"formatVersion": 0,
+		"checks": [{ "todoId": "offline-maps", "done": true }]
+	}
+}
