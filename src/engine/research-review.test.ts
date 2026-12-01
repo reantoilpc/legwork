@@ -270,6 +270,32 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
+	it("每個 agent 的 label 都包含它所屬研究項目的 id", async () => {
+		for (const only of pack.items) {
+			const labels: string[] = [];
+			await runResearchReview(
+				{
+					agent: async (_prompt, options) => {
+						labels.push(options.label);
+						return JSON.stringify(options.schema) === researchSchema
+							? research
+							: failing(only.id);
+					},
+					parallel,
+					log: () => {},
+				},
+				{
+					...baseInput,
+					pack: { ...pack, items: [only] },
+					limits: { maxRounds: 2 },
+				},
+			);
+
+			expect(labels).toHaveLength(4);
+			for (const label of labels) expect(label).toContain(only.id);
+		}
+	});
+
 	describe("卡住項目要問擁有者的問題", () => {
 		function questionsOf(
 			result: Awaited<ReturnType<typeof runResearchReview>>,
@@ -392,7 +418,7 @@ describe("研究與審核迴圈", () => {
 	});
 
 	describe("agent 總數上限", () => {
-		it("預設 60 個，達到上限就停止並回報", async () => {
+		it("預設上限達到時就停止並回報", async () => {
 			const { run, calls } = runtime({
 				review: { restaurants: [failing("restaurants")] },
 			});
@@ -400,8 +426,8 @@ describe("研究與審核迴圈", () => {
 			const result = await run({ limits: { maxRounds: 100 } });
 
 			expect(result.status).toBe("agent-limit-reached");
-			expect(result.agentsUsed).toBe(60);
-			expect(calls).toHaveLength(60);
+			expect(result.agentsUsed).toBe(defaultLimits.maxAgents);
+			expect(calls).toHaveLength(defaultLimits.maxAgents);
 		});
 
 		it("上限可由呼叫端調整", async () => {
@@ -427,11 +453,35 @@ describe("研究與審核迴圈", () => {
 
 			expect(result.status).toBe("agent-limit-reached");
 			expect(result.agentsUsed).toBe(5);
-			expect(result).not.toHaveProperty("itinerary");
+			expect(Object.keys(result).sort()).toEqual([
+				"agentsUsed",
+				"items",
+				"status",
+			]);
 			expect(result.items.map((outcome) => outcome.status).sort()).toEqual([
 				"interrupted",
 				"interrupted",
 			]);
+			// 交錯派出：restaurants 第 2 輪研究是第 6 個 agent，保留第 1 輪的研究與審核
+			expect(item(result, "restaurants")).toMatchObject({
+				status: "interrupted",
+				lastAttempt: { research, verdict: failing("restaurants") },
+			});
+		});
+
+		it("撞到上限時，另一個項目因其他例外失敗，標為卡住而不是被中斷", async () => {
+			const { run } = runtime({
+				research: {
+					attractions: [() => Promise.reject(new Error("連線中斷"))],
+				},
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({ limits: { maxRounds: 100, maxAgents: 3 } });
+
+			expect(result.status).toBe("agent-limit-reached");
+			expect(item(result, "attractions").status).toBe("stuck");
+			expect(item(result, "restaurants").status).toBe("interrupted");
 		});
 
 		it("已有項目卡住、另一項目撞到上限時，仍回報為撞到上限", async () => {

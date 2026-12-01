@@ -10,6 +10,7 @@ import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 
 export interface AgentOptions {
+	/** 含研究項目 id，進度畫面與呼叫端靠它辨識項目。 */
 	label: string;
 	phase?: string;
 	schema?: WorkflowSchema;
@@ -49,21 +50,25 @@ export interface PassedItem {
 	verdict: ReviewVerdict;
 }
 
+/** 項目最後一份合格的研究與審核結果；verdict 只會是針對這份 research 的審核。 */
+export interface LastAttempt {
+	research: ResearchResult | null;
+	verdict: ReviewVerdict | null;
+}
+
 export interface StuckItem {
 	itemId: string;
 	status: "stuck";
 	rounds: number;
-	research: ResearchResult | null;
-	verdict: ReviewVerdict | null;
+	lastAttempt: LastAttempt;
 	questions: string[];
 }
 
-/** 撞到 agent 總數上限而沒跑完的項目，保留最後一份合格的研究與審核結果。 */
+/** 撞到 agent 總數上限而沒跑完的項目。 */
 export interface InterruptedItem {
 	itemId: string;
 	status: "interrupted";
-	research: ResearchResult | null;
-	verdict: ReviewVerdict | null;
+	lastAttempt: LastAttempt;
 }
 
 export type ItemOutcome = PassedItem | StuckItem | InterruptedItem;
@@ -95,34 +100,24 @@ export async function runResearchReview(
 ): Promise<ResearchReviewResult> {
 	const limits = { ...defaultLimits, ...input.limits };
 	let agentsUsed = 0;
-	// parallel 會把例外吞成 null，只能靠這個旗標分辨「撞到上限」與其他失敗
-	let limitReached = false;
 	const callAgent = (prompt: string, options: AgentOptions) => {
-		if (agentsUsed >= limits.maxAgents) {
-			limitReached = true;
-			throw new AgentLimitReached();
-		}
+		if (agentsUsed >= limits.maxAgents) throw new AgentLimitReached();
 		agentsUsed++;
 		return runtime.agent(prompt, options);
 	};
-	const latest = new Map<
-		string,
-		Pick<InterruptedItem, "research" | "verdict">
-	>();
 
-	const researchAndReview = async (
+	const reviewLoop = async (
 		item: ResearchItem,
-	): Promise<ItemOutcome> => {
+		last: LastAttempt,
+	): Promise<PassedItem | StuckItem> => {
 		const requirements = applicableRequirements(input.requirements, item);
-		let research: ResearchResult | null = null;
-		let verdict: ReviewVerdict | null = null;
 		let problems: string[] = [];
 		let ownerQuestions: string[] = [];
 		for (let round = 1; round <= limits.maxRounds; round++) {
 			const researched: ValidationResult<"research"> = validate(
 				"research",
 				await callAgent(
-					researchPrompt(input, item, requirements, research, problems),
+					researchPrompt(input, item, requirements, last.research, problems),
 					{
 						label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
 						phase: "Research",
@@ -130,13 +125,13 @@ export async function runResearchReview(
 					},
 				),
 			);
-			verdict = null;
+			last.verdict = null;
 			if (!researched.ok) {
 				problems = ["研究員沒有回傳符合格式的研究結果"];
 				continue;
 			}
-			research = researched.value;
-			latest.set(item.id, { research, verdict });
+			const research = researched.value;
+			last.research = research;
 
 			const reviewed = validate(
 				"verdict",
@@ -151,8 +146,8 @@ export async function runResearchReview(
 				problems = ["審核員沒有回傳符合格式的審核結果"];
 				continue;
 			}
-			verdict = reviewed.value;
-			latest.set(item.id, { research, verdict });
+			const verdict = reviewed.value;
+			last.verdict = verdict;
 			if (verdict.questionsForOwner.length > 0) {
 				ownerQuestions = verdict.questionsForOwner;
 			}
@@ -175,10 +170,22 @@ export async function runResearchReview(
 			itemId: item.id,
 			status: "stuck",
 			rounds: limits.maxRounds,
-			research,
-			verdict,
+			lastAttempt: { ...last },
 			questions: ownerQuestions.length > 0 ? ownerQuestions : problems,
 		};
+	};
+
+	// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
+	const researchAndReview = async (
+		item: ResearchItem,
+	): Promise<ItemOutcome> => {
+		const last: LastAttempt = { research: null, verdict: null };
+		try {
+			return await reviewLoop(item, last);
+		} catch (error) {
+			if (!(error instanceof AgentLimitReached)) throw error;
+			return { itemId: item.id, status: "interrupted", lastAttempt: last };
+		}
 	};
 
 	const outcomes = await runtime.parallel(
@@ -186,26 +193,15 @@ export async function runResearchReview(
 	);
 	const items = input.pack.items.map(
 		(item, index): ItemOutcome =>
-			outcomes[index] ??
-			(limitReached
-				? {
-						itemId: item.id,
-						status: "interrupted",
-						research: null,
-						verdict: null,
-						...latest.get(item.id),
-					}
-				: {
-						itemId: item.id,
-						status: "stuck",
-						rounds: 0,
-						research: null,
-						verdict: null,
-						...latest.get(item.id),
-						questions: ["研究流程異常中止，請重新規劃這個項目"],
-					}),
+			outcomes[index] ?? {
+				itemId: item.id,
+				status: "stuck",
+				rounds: 0,
+				lastAttempt: { research: null, verdict: null },
+				questions: ["研究流程異常中止，請重新規劃這個項目"],
+			},
 	);
-	if (limitReached) {
+	if (items.some((outcome) => outcome.status === "interrupted")) {
 		runtime.log(`agent 數量達到上限 ${limits.maxAgents}，停止規劃`);
 		return { status: "agent-limit-reached", agentsUsed, items };
 	}
