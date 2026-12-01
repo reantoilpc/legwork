@@ -452,6 +452,62 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
+	describe("上限輸入", () => {
+		it("明確傳入 undefined 的欄位沿用預設值", async () => {
+			const { run, calls } = runtime({
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({
+				limits: { maxRounds: undefined, maxAgents: undefined },
+			});
+
+			expect(item(result, "restaurants")).toMatchObject({
+				status: "stuck",
+				rounds: defaultLimits.maxRounds,
+			});
+			expect(
+				calls.filter(
+					(call) => call.itemId === "restaurants" && call.role === "research",
+				),
+			).toHaveLength(defaultLimits.maxRounds);
+		});
+
+		it("明確傳入 undefined 的 maxAgents 仍受預設上限約束", async () => {
+			const { run, calls } = runtime({
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({
+				limits: { maxRounds: 100, maxAgents: undefined },
+			});
+
+			expect(result.status).toBe("agent-limit-reached");
+			expect(calls).toHaveLength(defaultLimits.maxAgents);
+		});
+
+		it.each([
+			["maxRounds", 0],
+			["maxRounds", -1],
+			["maxRounds", 1.5],
+			["maxRounds", Number.NaN],
+			["maxAgents", 0],
+			["maxAgents", -3],
+			["maxAgents", 2.5],
+			["maxAgents", Number.NaN],
+		] as const)(
+			"%s 為 %s 時丟出指出該欄位的錯誤，且不派出 agent",
+			async (field, value) => {
+				const { run, calls } = runtime();
+
+				await expect(run({ limits: { [field]: value } })).rejects.toThrow(
+					field,
+				);
+				expect(calls).toHaveLength(0);
+			},
+		);
+	});
+
 	describe("agent 總數上限", () => {
 		it("預設上限達到時就停止並回報", async () => {
 			const { run, calls } = runtime({

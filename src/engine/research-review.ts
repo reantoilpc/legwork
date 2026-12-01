@@ -98,7 +98,7 @@ export async function runResearchReview(
 	runtime: WorkflowRuntime,
 	input: ResearchReviewInput,
 ): Promise<ResearchReviewResult> {
-	const limits = { ...defaultLimits, ...input.limits };
+	const limits = resolveLimits(input.limits);
 	let agentsUsed = 0;
 	const callAgent = (prompt: string, options: AgentOptions) => {
 		if (agentsUsed >= limits.maxAgents) throw new AgentLimitReached();
@@ -221,6 +221,18 @@ export async function runResearchReview(
 }
 
 class AgentLimitReached extends Error {}
+
+function resolveLimits(given: Partial<Limits> = {}): Limits {
+	const resolve = (field: keyof Limits): number => {
+		const value = given[field];
+		if (value === undefined) return defaultLimits[field];
+		if (!Number.isInteger(value) || value <= 0) {
+			throw new RangeError(`limits.${field} 必須是正整數，收到 ${value}`);
+		}
+		return value;
+	};
+	return { maxRounds: resolve("maxRounds"), maxAgents: resolve("maxAgents") };
+}
 
 function applicableRequirements(
 	list: RequirementList,
