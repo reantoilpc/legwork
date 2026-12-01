@@ -7,6 +7,9 @@ describe("WebLink", () => {
 		"http://example.com",
 		"https://example.com:8080/a/b?lang=ja&x=1#top",
 		"https://例え.jp/パス",
+		"HTTPS://example.com",
+		"https://[::1]:8080/",
+		"https://example.com/@user",
 	])("接受 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(true);
 	});
@@ -21,6 +24,12 @@ describe("WebLink", () => {
 		"https://example.com/有 空白",
 		"//example.com",
 		"example.com",
+		"https://:80",
+		"https://...",
+		"https://example..com",
+		"https://example.com:abc",
+		"https://example.com）",
+		"https://example.com/path。",
 	])("拒絕 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(false);
 	});

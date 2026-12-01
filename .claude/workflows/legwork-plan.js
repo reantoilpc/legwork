@@ -6309,9 +6309,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     currency: CurrencyCode
   });
   var Timestamp = iso_exports.datetime({ offset: true });
-  var WebLink = string2().regex(/^https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/, {
-    message: "要是 http 或 https 開頭的完整網址"
-  });
+  var WebLink = string2().regex(
+    /^https?:\/\/(?:[^\s/?#@:.[\]]+(?:\.[^\s/?#@:.[\]]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?(?<![）。、，」』！？：；])$/i,
+    { message: "要是 http 或 https 開頭的完整網址" }
+  );
   var Source = strictObject({
     url: WebLink,
     retrievedAt: Timestamp
