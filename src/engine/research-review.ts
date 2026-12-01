@@ -1,0 +1,292 @@
+import {
+	toWorkflowSchema,
+	type ValidationResult,
+	validate,
+	type WorkflowSchema,
+} from "../contracts/index.js";
+import type { PackDefinition } from "../contracts/pack.js";
+import type { RequirementList } from "../contracts/requirements.js";
+import type { ResearchResult } from "../contracts/research.js";
+import type { ReviewVerdict } from "../contracts/verdict.js";
+
+export interface AgentOptions {
+	label: string;
+	phase?: string;
+	schema?: WorkflowSchema;
+	effort?: "low" | "medium" | "high";
+}
+
+export interface WorkflowRuntime {
+	agent(prompt: string, options: AgentOptions): Promise<unknown>;
+	parallel<T>(thunks: (() => Promise<T>)[]): Promise<(T | null)[]>;
+	log(message: string): void;
+}
+
+export interface Limits {
+	/** 每個研究項目最多研究幾輪（含第一次）。 */
+	maxRounds: number;
+	/** 整次規劃最多派出幾個 agent。 */
+	maxAgents: number;
+}
+
+export const defaultLimits: Limits = { maxRounds: 3, maxAgents: 60 };
+
+export interface ResearchReviewInput {
+	requirements: RequirementList;
+	pack: PackDefinition;
+	/** 含時區的 ISO 8601 時間；Workflow 腳本不能自己讀時鐘。 */
+	now: string;
+	limits?: Partial<Limits>;
+}
+
+type ResearchItem = PackDefinition["items"][number];
+
+export interface PassedItem {
+	itemId: string;
+	status: "passed";
+	rounds: number;
+	research: ResearchResult;
+	verdict: ReviewVerdict;
+}
+
+export interface StuckItem {
+	itemId: string;
+	status: "stuck";
+	rounds: number;
+	research: ResearchResult | null;
+	verdict: ReviewVerdict | null;
+	questions: string[];
+}
+
+/** 撞到 agent 總數上限而沒跑完的項目，保留最後一份合格的研究與審核結果。 */
+export interface InterruptedItem {
+	itemId: string;
+	status: "interrupted";
+	research: ResearchResult | null;
+	verdict: ReviewVerdict | null;
+}
+
+export type ItemOutcome = PassedItem | StuckItem | InterruptedItem;
+
+export interface OwnerQuestions {
+	itemId: string;
+	questions: string[];
+}
+
+export type ResearchReviewResult =
+	| { status: "all-passed"; agentsUsed: number; items: PassedItem[] }
+	| {
+			status: "needs-owner-input";
+			agentsUsed: number;
+			items: ItemOutcome[];
+			questions: OwnerQuestions[];
+	  }
+	| {
+			status: "agent-limit-reached";
+			agentsUsed: number;
+			items: ItemOutcome[];
+	  };
+
+type Requirement = RequirementList["requirements"][number];
+
+export async function runResearchReview(
+	runtime: WorkflowRuntime,
+	input: ResearchReviewInput,
+): Promise<ResearchReviewResult> {
+	const limits = { ...defaultLimits, ...input.limits };
+	let agentsUsed = 0;
+	// parallel 會把例外吞成 null，只能靠這個旗標分辨「撞到上限」與其他失敗
+	let limitReached = false;
+	const callAgent = (prompt: string, options: AgentOptions) => {
+		if (agentsUsed >= limits.maxAgents) {
+			limitReached = true;
+			throw new AgentLimitReached();
+		}
+		agentsUsed++;
+		return runtime.agent(prompt, options);
+	};
+	const latest = new Map<
+		string,
+		Pick<InterruptedItem, "research" | "verdict">
+	>();
+
+	const researchAndReview = async (
+		item: ResearchItem,
+	): Promise<ItemOutcome> => {
+		const requirements = applicableRequirements(input.requirements, item);
+		let research: ResearchResult | null = null;
+		let verdict: ReviewVerdict | null = null;
+		let problems: string[] = [];
+		for (let round = 1; round <= limits.maxRounds; round++) {
+			const researched: ValidationResult<"research"> = validate(
+				"research",
+				await callAgent(
+					researchPrompt(input, item, requirements, research, problems),
+					{
+						label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
+						phase: "Research",
+						schema: toWorkflowSchema("research"),
+					},
+				),
+			);
+			verdict = null;
+			if (!researched.ok) {
+				problems = ["研究員沒有回傳符合格式的研究結果"];
+				continue;
+			}
+			research = researched.value;
+			latest.set(item.id, { research, verdict });
+
+			const reviewed = validate(
+				"verdict",
+				await callAgent(reviewPrompt(item, requirements, research), {
+					label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
+					phase: "Research",
+					schema: toWorkflowSchema("verdict"),
+					effort: "high",
+				}),
+			);
+			if (!reviewed.ok) {
+				problems = ["審核員沒有回傳符合格式的審核結果"];
+				continue;
+			}
+			verdict = reviewed.value;
+			latest.set(item.id, { research, verdict });
+
+			const unmet = unmetRequirements(verdict, requirements);
+			if (verdict.pass && unmet.length === 0) {
+				runtime.log(`${item.title} 第 ${round} 輪通過`);
+				return {
+					itemId: item.id,
+					status: "passed",
+					rounds: round,
+					research,
+					verdict,
+				};
+			}
+			runtime.log(`${item.title} 第 ${round} 輪未通過`);
+			problems =
+				verdict.fixes.length > 0
+					? verdict.fixes
+					: [`以下需求沒有被確認符合：${unmet.map((r) => r.text).join("、")}`];
+		}
+		return {
+			itemId: item.id,
+			status: "stuck",
+			rounds: limits.maxRounds,
+			research,
+			verdict,
+			questions:
+				verdict && verdict.questionsForOwner.length > 0
+					? verdict.questionsForOwner
+					: problems,
+		};
+	};
+
+	const outcomes = await runtime.parallel(
+		input.pack.items.map((item) => () => researchAndReview(item)),
+	);
+	const items = input.pack.items.map(
+		(item, index): ItemOutcome =>
+			outcomes[index] ??
+			(limitReached
+				? {
+						itemId: item.id,
+						status: "interrupted",
+						research: null,
+						verdict: null,
+						...latest.get(item.id),
+					}
+				: {
+						itemId: item.id,
+						status: "stuck",
+						rounds: 0,
+						research: null,
+						verdict: null,
+						...latest.get(item.id),
+						questions: ["研究流程異常中止，請重新規劃這個項目"],
+					}),
+	);
+	if (limitReached) {
+		runtime.log(`agent 數量達到上限 ${limits.maxAgents}，停止規劃`);
+		return { status: "agent-limit-reached", agentsUsed, items };
+	}
+	const passed = items.filter((outcome) => outcome.status === "passed");
+	if (passed.length === items.length) {
+		return { status: "all-passed", agentsUsed, items: passed };
+	}
+	return {
+		status: "needs-owner-input",
+		agentsUsed,
+		items,
+		questions: items
+			.filter((outcome) => outcome.status === "stuck")
+			.map(({ itemId, questions }) => ({ itemId, questions })),
+	};
+}
+
+class AgentLimitReached extends Error {}
+
+function applicableRequirements(
+	list: RequirementList,
+	item: ResearchItem,
+): Requirement[] {
+	return list.requirements.filter(
+		(requirement) =>
+			requirement.appliesTo.includes("*") ||
+			requirement.appliesTo.includes(item.id),
+	);
+}
+
+/** 審核員自稱通過不算數：每一條適用需求都要有符合的逐條檢查。 */
+function unmetRequirements(
+	verdict: ReviewVerdict,
+	requirements: Requirement[],
+): Requirement[] {
+	const met = new Set(
+		verdict.checks
+			.filter((check) => check.met)
+			.map((check) => check.requirementId),
+	);
+	return requirements.filter((requirement) => !met.has(requirement.id));
+}
+
+function requirementLines(requirements: Requirement[]): string {
+	return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
+}
+
+function researchPrompt(
+	input: ResearchReviewInput,
+	item: ResearchItem,
+	requirements: Requirement[],
+	prior: ResearchResult | null,
+	problems: string[],
+): string {
+	return [
+		`你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
+		`研究重點：${item.researchBrief}`,
+		`必須滿足的需求：\n${requirementLines(requirements)}`,
+		input.pack.lessons ? `過去的教訓：\n${input.pack.lessons}` : "",
+		prior ? `上一版研究結果：\n${JSON.stringify(prior)}` : "",
+		problems.length > 0
+			? `上一輪要修正的問題：\n${problems.map((p) => `- ${p}`).join("\n")}`
+			: "",
+		"每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
+	]
+		.filter(Boolean)
+		.join("\n\n");
+}
+
+function reviewPrompt(
+	item: ResearchItem,
+	requirements: Requirement[],
+	research: ResearchResult,
+): string {
+	return [
+		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過。`,
+		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
+		`審核標準：\n${item.rubric}`,
+		`研究結果：\n${JSON.stringify(research)}`,
+		"能靠再研究解決的問題寫進 fixes；只有擁有者能決定的事寫進 questionsForOwner。",
+	].join("\n\n");
+}

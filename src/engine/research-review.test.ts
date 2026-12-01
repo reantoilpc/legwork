@@ -1,0 +1,415 @@
+import { describe, expect, it } from "vitest";
+import { toWorkflowSchema } from "../contracts/index.js";
+import type { PackDefinition } from "../contracts/pack.js";
+import type { RequirementList } from "../contracts/requirements.js";
+import type { ResearchResult } from "../contracts/research.js";
+import type { ReviewVerdict } from "../contracts/verdict.js";
+import {
+	type AgentOptions,
+	type ResearchReviewInput,
+	runResearchReview,
+	type WorkflowRuntime,
+} from "./research-review.js";
+
+const requirements: RequirementList = {
+	requirements: [
+		{ id: "kid-nap", text: "小孩每天 13:00 午睡", appliesTo: ["*"] },
+		{ id: "kid-menu", text: "餐廳要有兒童餐", appliesTo: ["restaurants"] },
+	],
+	budget: { amount: 300000, currency: "JPY", covers: "整趟" },
+};
+
+const pack: PackDefinition = {
+	id: "travel",
+	title: "旅行",
+	intakeQuestions: [],
+	items: [
+		{
+			id: "attractions",
+			title: "景點",
+			researchBrief: "找景點",
+			rubric: "動線合理",
+		},
+		{
+			id: "restaurants",
+			title: "餐廳",
+			researchBrief: "找餐廳",
+			rubric: "可帶小孩",
+		},
+	],
+	integratorRubric: "不衝突",
+	outputFormat: "itinerary",
+};
+
+const baseInput: ResearchReviewInput = {
+	requirements,
+	pack,
+	now: "2027-01-20T09:00:00+08:00",
+};
+
+const applicable: Record<string, string[]> = {
+	attractions: ["kid-nap"],
+	restaurants: ["kid-nap", "kid-menu"],
+};
+
+const research: ResearchResult = { summary: "研究摘要", entries: [] };
+
+function passing(itemId: string): ReviewVerdict {
+	return {
+		pass: true,
+		checks: (applicable[itemId] ?? []).map((requirementId) => ({
+			requirementId,
+			met: true,
+			evidence: "已確認",
+		})),
+		fixes: [],
+		questionsForOwner: [],
+	};
+}
+
+function failing(
+	itemId: string,
+	extra: Partial<ReviewVerdict> = {},
+): ReviewVerdict {
+	return {
+		pass: false,
+		checks: (applicable[itemId] ?? []).map((requirementId) => ({
+			requirementId,
+			met: false,
+			evidence: "沒有提到",
+		})),
+		fixes: ["補上營業時間的來源"],
+		questionsForOwner: [],
+		...extra,
+	};
+}
+
+type Reply = unknown | (() => Promise<unknown>);
+
+/** 每個項目、每種角色依序回傳預先寫好的結果；用完就重複最後一個。 */
+interface Script {
+	research?: Record<string, Reply[]>;
+	review?: Record<string, Reply[]>;
+}
+
+const researchSchema = JSON.stringify(toWorkflowSchema("research"));
+const verdictSchema = JSON.stringify(toWorkflowSchema("verdict"));
+
+function fakeAgent(script: Script) {
+	const calls: { role: "research" | "review"; itemId: string }[] = [];
+	const agent = async (_prompt: string, options: AgentOptions) => {
+		const schema = JSON.stringify(options.schema);
+		const role =
+			schema === researchSchema
+				? "research"
+				: schema === verdictSchema
+					? "review"
+					: undefined;
+		if (!role) throw new Error(`未預期的 schema：${options.label}`);
+		const itemId = pack.items.find((item) =>
+			options.label.includes(item.id),
+		)?.id;
+		if (!itemId) throw new Error(`label 沒有標出研究項目：${options.label}`);
+		const nth = calls.filter(
+			(call) => call.role === role && call.itemId === itemId,
+		).length;
+		calls.push({ role, itemId });
+		const replies =
+			script[role]?.[itemId] ??
+			(role === "research" ? [research] : [passing(itemId)]);
+		const reply = replies[Math.min(nth, replies.length - 1)];
+		return typeof reply === "function" ? reply() : reply;
+	};
+	return { agent, calls };
+}
+
+// 與 Workflow 相同：thunk 丟出的例外被吞成 null
+const parallel: WorkflowRuntime["parallel"] = (thunks) =>
+	Promise.all(thunks.map((thunk) => thunk().catch(() => null)));
+
+function runtime(script: Script = {}) {
+	const fake = fakeAgent(script);
+	const run = (input: Partial<ResearchReviewInput> = {}) =>
+		runResearchReview(
+			{ agent: fake.agent, parallel, log: () => {} },
+			{ ...baseInput, ...input },
+		);
+	return { run, calls: fake.calls };
+}
+
+function item(
+	result: Awaited<ReturnType<typeof runResearchReview>>,
+	itemId: string,
+) {
+	const found = result.items.find((outcome) => outcome.itemId === itemId);
+	if (!found) throw new Error(`結果裡沒有 ${itemId}`);
+	return found;
+}
+
+describe("研究與審核迴圈", () => {
+	it("每個研究項目都經過研究與審核，全部通過時狀態為全部通過", async () => {
+		const { run, calls } = runtime();
+
+		const result = await run();
+
+		expect(result.status).toBe("all-passed");
+		expect(result.agentsUsed).toBe(4);
+		for (const { id } of pack.items) {
+			expect(item(result, id)).toMatchObject({ status: "passed", rounds: 1 });
+			expect(calls).toContainEqual({ role: "research", itemId: id });
+			expect(calls).toContainEqual({ role: "review", itemId: id });
+		}
+	});
+
+	it("不通過時重查，第 2 輪通過就停止", async () => {
+		const { run, calls } = runtime({
+			review: { restaurants: [failing("restaurants"), passing("restaurants")] },
+		});
+
+		const result = await run();
+
+		expect(result.status).toBe("all-passed");
+		expect(item(result, "restaurants")).toMatchObject({
+			status: "passed",
+			rounds: 2,
+		});
+		expect(calls.filter((call) => call.itemId === "restaurants")).toHaveLength(
+			4,
+		);
+	});
+
+	it("預設最多 3 輪，仍不通過就標為卡住，結果狀態為需要擁有者回答且沒有行程", async () => {
+		const { run, calls } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = await run();
+
+		expect(result.status).toBe("needs-owner-input");
+		expect(result).not.toHaveProperty("itinerary");
+		expect(item(result, "restaurants")).toMatchObject({
+			status: "stuck",
+			rounds: 3,
+		});
+		expect(item(result, "attractions").status).toBe("passed");
+		expect(
+			calls.filter(
+				(call) => call.itemId === "restaurants" && call.role === "research",
+			),
+		).toHaveLength(3);
+	});
+
+	it.each([1, 5])("重查上限可由呼叫端調整為 %i 輪", async (maxRounds) => {
+		const { run, calls } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = await run({ limits: { maxRounds } });
+
+		expect(item(result, "restaurants")).toMatchObject({
+			status: "stuck",
+			rounds: maxRounds,
+		});
+		expect(
+			calls.filter(
+				(call) => call.itemId === "restaurants" && call.role === "review",
+			),
+		).toHaveLength(maxRounds);
+	});
+
+	it("審核員自稱通過但漏檢某條只適用該項目的需求時，判為不通過", async () => {
+		const skipsKidMenu: ReviewVerdict = {
+			...passing("restaurants"),
+			checks: passing("restaurants").checks.filter(
+				(check) => check.requirementId !== "kid-menu",
+			),
+		};
+		const { run } = runtime({ review: { restaurants: [skipsKidMenu] } });
+
+		const result = await run({ limits: { maxRounds: 1 } });
+
+		expect(result.status).toBe("needs-owner-input");
+		expect(item(result, "restaurants").status).toBe("stuck");
+	});
+
+	it("審核員漏檢適用全部項目（*）的需求時，判為不通過", async () => {
+		const noChecks: ReviewVerdict = { ...passing("attractions"), checks: [] };
+		const { run } = runtime({ review: { attractions: [noChecks] } });
+
+		const result = await run({ limits: { maxRounds: 1 } });
+
+		expect(item(result, "attractions").status).toBe("stuck");
+	});
+
+	it.each([
+		["研究員沒有回傳", { research: { restaurants: [null] } }],
+		[
+			"研究員輸出不符格式",
+			{ research: { restaurants: [{ summary: "缺 entries" }] } },
+		],
+		["審核員沒有回傳", { review: { restaurants: [null] } }],
+		[
+			"審核員輸出不符格式",
+			{ review: { restaurants: [{ ...passing("restaurants"), fixes: "x" }] } },
+		],
+	] satisfies [string, Script][])("%s時判為不通過", async (_case, script) => {
+		const { run } = runtime(script);
+
+		const result = await run({ limits: { maxRounds: 2 } });
+
+		expect(result.status).toBe("needs-owner-input");
+		expect(item(result, "restaurants")).toMatchObject({
+			status: "stuck",
+			rounds: 2,
+		});
+	});
+
+	describe("卡住項目要問擁有者的問題", () => {
+		function questionsOf(
+			result: Awaited<ReturnType<typeof runResearchReview>>,
+		) {
+			if (result.status !== "needs-owner-input") {
+				throw new Error(`預期需要擁有者回答，實際為 ${result.status}`);
+			}
+			return result.questions;
+		}
+
+		it("優先採用審核員最後一輪列出的 questionsForOwner，只列卡住的項目", async () => {
+			const { run } = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", { questionsForOwner: ["第一輪的問題"] }),
+						failing("restaurants", {
+							questionsForOwner: ["可以接受排隊 30 分鐘嗎？"],
+						}),
+					],
+				},
+			});
+
+			const result = await run({ limits: { maxRounds: 2 } });
+
+			expect(questionsOf(result)).toEqual([
+				{ itemId: "restaurants", questions: ["可以接受排隊 30 分鐘嗎？"] },
+			]);
+		});
+
+		it("審核員沒有列問題時，改用最後一輪的修正意見", async () => {
+			const { run } = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", { fixes: ["第一輪的修正"] }),
+						failing("restaurants", { fixes: ["找不到兒童餐的資料"] }),
+					],
+				},
+			});
+
+			const result = await run({ limits: { maxRounds: 2 } });
+
+			expect(questionsOf(result)).toEqual([
+				{ itemId: "restaurants", questions: ["找不到兒童餐的資料"] },
+			]);
+		});
+
+		it.each([
+			["研究員沒有回傳", { research: { restaurants: [null] } }],
+			["審核員沒有回傳", { review: { restaurants: [null] } }],
+			[
+				"審核員漏檢需求且沒有修正意見",
+				{
+					review: {
+						restaurants: [
+							{
+								...passing("restaurants"),
+								checks: passing("restaurants").checks.slice(0, 1),
+							},
+						],
+					},
+				},
+			],
+		] satisfies [string, Script][])(
+			"%s時，改用失敗原因",
+			async (_case, script) => {
+				const { run } = runtime(script);
+
+				const result = await run({ limits: { maxRounds: 1 } });
+
+				const [stuck] = questionsOf(result);
+				expect(stuck?.itemId).toBe("restaurants");
+				expect(stuck?.questions.length).toBeGreaterThan(0);
+			},
+		);
+	});
+
+	describe("agent 總數上限", () => {
+		it("預設 60 個，達到上限就停止並回報", async () => {
+			const { run, calls } = runtime({
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({ limits: { maxRounds: 100 } });
+
+			expect(result.status).toBe("agent-limit-reached");
+			expect(result.agentsUsed).toBe(60);
+			expect(calls).toHaveLength(60);
+		});
+
+		it("上限可由呼叫端調整", async () => {
+			const { run, calls } = runtime({
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({ limits: { maxRounds: 100, maxAgents: 7 } });
+
+			expect(result.status).toBe("agent-limit-reached");
+			expect(calls).toHaveLength(7);
+		});
+
+		it("平行執行中撞到上限，回報為撞到上限，被中斷的項目不算卡住", async () => {
+			const { run } = runtime({
+				review: {
+					attractions: [failing("attractions")],
+					restaurants: [failing("restaurants")],
+				},
+			});
+
+			const result = await run({ limits: { maxRounds: 3, maxAgents: 5 } });
+
+			expect(result.status).toBe("agent-limit-reached");
+			expect(result.agentsUsed).toBe(5);
+			expect(result).not.toHaveProperty("itinerary");
+			expect(result.items.map((outcome) => outcome.status).sort()).toEqual([
+				"interrupted",
+				"interrupted",
+			]);
+		});
+
+		it("已有項目卡住、另一項目撞到上限時，仍回報為撞到上限", async () => {
+			const { run } = runtime({
+				review: {
+					attractions: [failing("attractions")],
+					restaurants: [failing("restaurants")],
+				},
+			});
+
+			// 兩項交錯派出，restaurants 的審核是第 4 個 agent，attractions 已用完 1 輪而卡住
+			const result = await run({ limits: { maxRounds: 1, maxAgents: 3 } });
+
+			expect(result.status).toBe("agent-limit-reached");
+			expect(item(result, "attractions").status).toBe("stuck");
+			expect(item(result, "restaurants").status).toBe("interrupted");
+		});
+
+		it("agent 因其他原因丟出例外時不誤報為撞到上限", async () => {
+			const { run } = runtime({
+				research: {
+					restaurants: [() => Promise.reject(new Error("連線中斷"))],
+				},
+			});
+
+			const result = await run();
+
+			expect(result.status).toBe("needs-owner-input");
+			expect(item(result, "restaurants").status).toBe("stuck");
+		});
+	});
+});
