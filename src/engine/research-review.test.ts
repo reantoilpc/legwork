@@ -247,6 +247,22 @@ describe("研究與審核迴圈", () => {
 		expect(item(result, "attractions").status).toBe("stuck");
 	});
 
+	it("審核結果裡同一條需求同時有符合與不符合的檢查時，判為不通過", async () => {
+		const contradictory: ReviewVerdict = {
+			...passing("restaurants"),
+			checks: [
+				...passing("restaurants").checks,
+				{ requirementId: "kid-menu", met: false, evidence: "菜單沒有兒童餐" },
+			],
+		};
+		const { run } = runtime({ review: { restaurants: [contradictory] } });
+
+		const result = await run({ limits: { maxRounds: 1 } });
+
+		expect(result.status).toBe("needs-owner-input");
+		expect(item(result, "restaurants").status).toBe("stuck");
+	});
+
 	it.each([
 		["研究員沒有回傳", { research: { restaurants: [null] } }],
 		[
