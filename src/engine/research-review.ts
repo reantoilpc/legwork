@@ -56,12 +56,19 @@ export interface LastAttempt {
 	verdict: ReviewVerdict | null;
 }
 
-export interface StuckItem {
+/** 失敗原因是流程狀況，擁有者答不了，所以和要問擁有者的問題分開。 */
+export interface StuckReport {
 	itemId: string;
+	/** 各輪審核員列出的 questionsForOwner，去重後依出現順序；可能為空。 */
+	questions: string[];
+	/** 最後一輪不通過的原因，一定不為空。 */
+	problems: string[];
+}
+
+export interface StuckItem extends StuckReport {
 	status: "stuck";
 	rounds: number;
 	lastAttempt: LastAttempt;
-	questions: string[];
 }
 
 /** 撞到 agent 總數上限而沒跑完的項目。 */
@@ -73,18 +80,13 @@ export interface InterruptedItem {
 
 export type ItemOutcome = PassedItem | StuckItem | InterruptedItem;
 
-export interface OwnerQuestions {
-	itemId: string;
-	questions: string[];
-}
-
 export type ResearchReviewResult =
 	| { status: "all-passed"; agentsUsed: number; items: PassedItem[] }
 	| {
 			status: "needs-owner-input";
 			agentsUsed: number;
 			items: ItemOutcome[];
-			questions: OwnerQuestions[];
+			stuck: StuckReport[];
 	  }
 	| {
 			status: "agent-limit-reached";
@@ -187,7 +189,8 @@ export async function runResearchReview(
 			status: "stuck",
 			rounds: limits.maxRounds,
 			lastAttempt: last,
-			questions: ownerQuestions.size > 0 ? [...ownerQuestions] : problems,
+			questions: [...ownerQuestions],
+			problems,
 		};
 	};
 
@@ -201,7 +204,8 @@ export async function runResearchReview(
 				status: "stuck",
 				rounds: 0,
 				lastAttempt: noAttempt(),
-				questions: ["研究流程異常中止，請重新規劃這個項目"],
+				questions: [],
+				problems: ["研究流程異常中止，請重新規劃這個項目"],
 			},
 	);
 	if (items.some((outcome) => outcome.status === "interrupted")) {
@@ -216,9 +220,13 @@ export async function runResearchReview(
 		status: "needs-owner-input",
 		agentsUsed,
 		items,
-		questions: items
+		stuck: items
 			.filter((outcome) => outcome.status === "stuck")
-			.map(({ itemId, questions }) => ({ itemId, questions })),
+			.map(({ itemId, questions, problems }) => ({
+				itemId,
+				questions,
+				problems,
+			})),
 	};
 }
 
