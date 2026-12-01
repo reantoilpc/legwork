@@ -117,6 +117,7 @@ export async function runResearchReview(
 		let research: ResearchResult | null = null;
 		let verdict: ReviewVerdict | null = null;
 		let problems: string[] = [];
+		let ownerQuestions: string[] = [];
 		for (let round = 1; round <= limits.maxRounds; round++) {
 			const researched: ValidationResult<"research"> = validate(
 				"research",
@@ -152,6 +153,9 @@ export async function runResearchReview(
 			}
 			verdict = reviewed.value;
 			latest.set(item.id, { research, verdict });
+			if (verdict.questionsForOwner.length > 0) {
+				ownerQuestions = verdict.questionsForOwner;
+			}
 
 			const unmet = unmetRequirements(verdict, requirements);
 			if (verdict.pass && unmet.length === 0) {
@@ -165,10 +169,7 @@ export async function runResearchReview(
 				};
 			}
 			runtime.log(`${item.title} 第 ${round} 輪未通過`);
-			problems =
-				verdict.fixes.length > 0
-					? verdict.fixes
-					: [`以下需求沒有被確認符合：${unmet.map((r) => r.text).join("、")}`];
+			problems = reviewProblems(verdict, unmet);
 		}
 		return {
 			itemId: item.id,
@@ -176,10 +177,7 @@ export async function runResearchReview(
 			rounds: limits.maxRounds,
 			research,
 			verdict,
-			questions:
-				verdict && verdict.questionsForOwner.length > 0
-					? verdict.questionsForOwner
-					: problems,
+			questions: ownerQuestions.length > 0 ? ownerQuestions : problems,
 		};
 	};
 
@@ -249,6 +247,17 @@ function unmetRequirements(
 			.map((check) => check.requirementId),
 	);
 	return requirements.filter((requirement) => !met.has(requirement.id));
+}
+
+function reviewProblems(
+	verdict: ReviewVerdict,
+	unmet: Requirement[],
+): string[] {
+	if (verdict.fixes.length > 0) return verdict.fixes;
+	if (unmet.length > 0) {
+		return [`以下需求沒有被確認符合：${unmet.map((r) => r.text).join("、")}`];
+	}
+	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
 function requirementLines(requirements: Requirement[]): string {

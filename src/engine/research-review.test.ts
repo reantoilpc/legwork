@@ -6,6 +6,7 @@ import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import {
 	type AgentOptions,
+	defaultLimits,
 	type ResearchReviewInput,
 	runResearchReview,
 	type WorkflowRuntime,
@@ -178,7 +179,7 @@ describe("研究與審核迴圈", () => {
 		);
 	});
 
-	it("預設最多 3 輪，仍不通過就標為卡住，結果狀態為需要擁有者回答且沒有行程", async () => {
+	it("預設輪數上限仍不通過就標為卡住，結果狀態為需要擁有者回答且沒有行程", async () => {
 		const { run, calls } = runtime({
 			review: { restaurants: [failing("restaurants")] },
 		});
@@ -186,17 +187,22 @@ describe("研究與審核迴圈", () => {
 		const result = await run();
 
 		expect(result.status).toBe("needs-owner-input");
-		expect(result).not.toHaveProperty("itinerary");
+		expect(Object.keys(result).sort()).toEqual([
+			"agentsUsed",
+			"items",
+			"questions",
+			"status",
+		]);
 		expect(item(result, "restaurants")).toMatchObject({
 			status: "stuck",
-			rounds: 3,
+			rounds: defaultLimits.maxRounds,
 		});
 		expect(item(result, "attractions").status).toBe("passed");
 		expect(
 			calls.filter(
 				(call) => call.itemId === "restaurants" && call.role === "research",
 			),
-		).toHaveLength(3);
+		).toHaveLength(defaultLimits.maxRounds);
 	});
 
 	it.each([1, 5])("重查上限可由呼叫端調整為 %i 輪", async (maxRounds) => {
@@ -311,8 +317,16 @@ describe("研究與審核迴圈", () => {
 		});
 
 		it.each([
-			["研究員沒有回傳", { research: { restaurants: [null] } }],
-			["審核員沒有回傳", { review: { restaurants: [null] } }],
+			[
+				"研究員沒有回傳",
+				{ research: { restaurants: [null] } },
+				["研究員沒有回傳符合格式的研究結果"],
+			],
+			[
+				"審核員沒有回傳",
+				{ review: { restaurants: [null] } },
+				["審核員沒有回傳符合格式的審核結果"],
+			],
 			[
 				"審核員漏檢需求且沒有修正意見",
 				{
@@ -325,17 +339,54 @@ describe("研究與審核迴圈", () => {
 						],
 					},
 				},
+				["以下需求沒有被確認符合：餐廳要有兒童餐"],
 			],
-		] satisfies [string, Script][])(
+			[
+				"審核員判不通過、逐條都符合卻沒有修正意見",
+				{
+					review: {
+						restaurants: [{ ...passing("restaurants"), pass: false }],
+					},
+				},
+				["審核員判定不通過，但沒有說明原因或修正意見"],
+			],
+		] satisfies [string, Script, string[]][])(
 			"%s時，改用失敗原因",
-			async (_case, script) => {
+			async (_case, script, expected) => {
 				const { run } = runtime(script);
 
 				const result = await run({ limits: { maxRounds: 1 } });
 
-				const [stuck] = questionsOf(result);
-				expect(stuck?.itemId).toBe("restaurants");
-				expect(stuck?.questions.length).toBeGreaterThan(0);
+				expect(questionsOf(result)).toEqual([
+					{ itemId: "restaurants", questions: expected },
+				]);
+			},
+		);
+
+		const earlierRounds = [
+			failing("restaurants", { questionsForOwner: ["較早的問題"] }),
+			failing("restaurants", { questionsForOwner: ["最近的問題"] }),
+			failing("restaurants"),
+		];
+		it.each([
+			["審核員沒有回傳", { review: { restaurants: [...earlierRounds, null] } }],
+			[
+				"研究員沒有回傳",
+				{
+					research: { restaurants: [research, research, research, null] },
+					review: { restaurants: earlierRounds },
+				},
+			],
+		] satisfies [string, Script][])(
+			"最後一輪%s時，保留之前最近一次非空的 questionsForOwner",
+			async (_case, script) => {
+				const { run } = runtime(script);
+
+				const result = await run({ limits: { maxRounds: 4 } });
+
+				expect(questionsOf(result)).toEqual([
+					{ itemId: "restaurants", questions: ["最近的問題"] },
+				]);
 			},
 		);
 	});
