@@ -17,14 +17,15 @@ npm ci
 
 ## 常用指令
 
-| 指令                | 用途                                          |
-| ------------------- | --------------------------------------------- |
-| `npm test`          | 以 Vitest 執行所有測試                        |
-| `npm run lint`      | 以 Biome 檢查 lint 與格式                     |
-| `npm run format`    | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
-| `npm run typecheck` | 以 TypeScript（strict）做型別檢查             |
+| 指令                     | 用途                                          |
+| ------------------------ | --------------------------------------------- |
+| `npm test`               | 以 Vitest 執行所有測試                        |
+| `npm run lint`           | 以 Biome 檢查 lint 與格式                     |
+| `npm run format`         | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
+| `npm run typecheck`      | 以 TypeScript（strict）做型別檢查             |
+| `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
 
-Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號。
+Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
 
 ## 資料格式
 
@@ -43,6 +44,15 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - `validate(kind, data)`：驗證資料，回傳 `{ ok, value }` 或 `{ ok: false, issues }`。
 - `toWorkflowSchema(kind)`：轉成 Workflow `agent({ schema })` 可用的 JSON Schema。跨欄位規則（id 唯一、已查證須附來源等）無法以 JSON Schema 表達，拿到 agent 輸出後仍要再呼叫 `validate`。
 - 範例資料在 `fixtures/contracts/<種類>/valid|invalid/`，供網站與引擎測試共用。不通過的範例以 `{ reason, expectedIssuePath, document }` 包裝，`document` 才是資料本身。
+
+## Workflow 打包產物
+
+規劃引擎打包成具名 Workflow `legwork-plan`，產物是 `.claude/workflows/legwork-plan.js`，以 `Workflow({ name: "legwork-plan", args })` 執行：
+
+- 入口是 `src/workflow/entry.ts`，打包設定在 `src/workflow/build.ts`（esbuild）。
+- `args` 要有 `requirements`、`pack`、含時區的 `now`，`limits` 選填；不合格時會列出問題並在派出 agent 前停下。
+- 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
+- 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
 
 ## 持續整合
 
