@@ -438,3 +438,108 @@ describe("統整次數上限", () => {
 		},
 	);
 });
+
+describe("統整員沒有回傳合格結果", () => {
+	it("沒回傳或格式不符時用掉一次統整，下一次合格就回傳行程", async () => {
+		const { run, calls } = runtime({
+			integrate: [undefined, integration()],
+		});
+
+		expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research")).toBe(3);
+	});
+
+	it("每次都不合格時，需要擁有者決定，未解決問題說明統整員沒有回傳合格結果", async () => {
+		const { run } = runtime({
+			integrate: [{ itinerary, coveredRequirementIds: [] }],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved).toEqual([
+			{ itemId: "*", problem: "統整員沒有回傳符合格式的統整結果" },
+		]);
+		expect(result.lastIntegration).toBeNull();
+	});
+});
+
+describe("統整與重查的 agent 上限", () => {
+	it("統整時撞到上限，回報為撞到上限，項目維持通過且沒有卡住項目", async () => {
+		const { run, calls } = runtime();
+
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 6 } }),
+			"agent-limit-reached",
+		);
+
+		expect(result.agentsUsed).toBe(6);
+		expect(result.stuck).toEqual([]);
+		expect(result.items.map((item) => item.status)).toEqual([
+			"passed",
+			"passed",
+			"passed",
+		]);
+		expect(count(calls, "integrate")).toBe(0);
+	});
+
+	it("統整 agent 因其他原因丟出例外時不誤報為撞到上限", async () => {
+		const { run } = runtime({
+			integrate: [() => Promise.reject(new Error("連線中斷"))],
+		});
+
+		await expect(run()).rejects.toThrow("連線中斷");
+	});
+
+	it("重查時撞到上限，回報為撞到上限，被中斷的項目保留上一版研究", async () => {
+		const { run } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "lodging", problem: "離景點太遠" }] }),
+			],
+		});
+
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 7 } }),
+			"agent-limit-reached",
+		);
+
+		expect(result.agentsUsed).toBe(7);
+		expect(result.stuck).toEqual([]);
+		expect(result.items.find((item) => item.itemId === "lodging")).toEqual({
+			itemId: "lodging",
+			status: "interrupted",
+			lastAttempt: { research: researchFor("lodging", 1), verdict: null },
+		});
+		expect(
+			result.items
+				.filter((item) => item.itemId !== "lodging")
+				.map((item) => item.status),
+		).toEqual(["passed", "passed"]);
+	});
+
+	it("重查的項目卡住時，回報需要擁有者回答並彙整卡住項目，不再統整", async () => {
+		const { run, calls } = runtime({
+			review: { lodging: [passing("lodging"), failing("lodging")] },
+			integrate: [
+				integration({ gaps: [{ itemId: "lodging", problem: "離景點太遠" }] }),
+			],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		expect(result.stuck).toEqual([
+			{
+				itemId: "lodging",
+				questions: ["可以接受步行 20 分鐘嗎"],
+				problems: ["補上營業時間的來源"],
+			},
+		]);
+		expect(
+			result.items
+				.filter((item) => item.itemId !== "lodging")
+				.map((item) => item.status),
+		).toEqual(["passed", "passed"]);
+		expect(count(calls, "integrate")).toBe(1);
+	});
+});
