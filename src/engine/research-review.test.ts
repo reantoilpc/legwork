@@ -247,7 +247,7 @@ describe("研究與審核迴圈", () => {
 		expect(item(result, "attractions").status).toBe("stuck");
 	});
 
-	it("審核結果裡同一條需求同時有符合與不符合的檢查時，判為不通過", async () => {
+	it("審核結果裡同一條需求同時有符合與不符合的檢查時，視為格式不符而判為不通過", async () => {
 		const contradictory: ReviewVerdict = {
 			...passing("restaurants"),
 			checks: [
@@ -260,7 +260,10 @@ describe("研究與審核迴圈", () => {
 		const result = await run({ limits: { maxRounds: 1 } });
 
 		expect(result.status).toBe("needs-owner-input");
-		expect(item(result, "restaurants").status).toBe("stuck");
+		expect(item(result, "restaurants")).toMatchObject({
+			status: "stuck",
+			lastAttempt: { verdict: null },
+		});
 	});
 
 	it.each([
