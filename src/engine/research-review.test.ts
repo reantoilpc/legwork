@@ -524,6 +524,26 @@ describe("研究與審核迴圈", () => {
 		);
 	});
 
+	it("有研究項目沒有任何適用需求時丟出列出該項目的錯誤，且不派出 agent", async () => {
+		const { run, calls } = runtime();
+
+		await expect(
+			run({
+				requirements: {
+					...requirements,
+					requirements: [
+						{
+							id: "kid-menu",
+							text: "餐廳要有兒童餐",
+							appliesTo: ["restaurants"],
+						},
+					],
+				},
+			}),
+		).rejects.toThrow("attractions");
+		expect(calls).toHaveLength(0);
+	});
+
 	describe("agent 總數上限", () => {
 		it("預設上限達到時就停止並回報", async () => {
 			const { run, calls } = runtime({

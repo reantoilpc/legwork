@@ -99,6 +99,15 @@ export async function runResearchReview(
 	input: ResearchReviewInput,
 ): Promise<ResearchReviewResult> {
 	const limits = resolveLimits(input.limits);
+	// 審核結果判通過時至少要有一筆逐條檢查，沒有適用需求的項目永遠過不了，與其燒掉 agent 不如先擋下
+	const uncovered = input.pack.items.filter(
+		(item) => applicableRequirements(input.requirements, item).length === 0,
+	);
+	if (uncovered.length > 0) {
+		throw new Error(
+			`需求清單沒有涵蓋這些研究項目：${uncovered.map((item) => item.id).join("、")}`,
+		);
+	}
 	let agentsUsed = 0;
 	const callAgent = (prompt: string, options: AgentOptions) => {
 		if (agentsUsed >= limits.maxAgents) throw new AgentLimitReached();
