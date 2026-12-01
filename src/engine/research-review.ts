@@ -106,87 +106,80 @@ export async function runResearchReview(
 		return runtime.agent(prompt, options);
 	};
 
-	const reviewLoop = async (
+	// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
+	const researchAndReview = async (
 		item: ResearchItem,
-		last: LastAttempt,
-	): Promise<PassedItem | StuckItem> => {
+	): Promise<ItemOutcome> => {
 		const requirements = applicableRequirements(input.requirements, item);
+		let last = noAttempt();
 		let problems: string[] = [];
 		// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
 		const ownerQuestions = new Set<string>();
-		for (let round = 1; round <= limits.maxRounds; round++) {
-			const researched: ValidationResult<"research"> = validate(
-				"research",
-				await callAgent(
-					researchPrompt(input, item, requirements, last.research, problems),
-					{
-						label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
+		try {
+			for (let round = 1; round <= limits.maxRounds; round++) {
+				const researched: ValidationResult<"research"> = validate(
+					"research",
+					await callAgent(
+						researchPrompt(input, item, requirements, last.research, problems),
+						{
+							label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
+							phase: "Research",
+							schema: toWorkflowSchema("research"),
+						},
+					),
+				);
+				last = { research: last.research, verdict: null };
+				if (!researched.ok) {
+					problems = ["研究員沒有回傳符合格式的研究結果"];
+					continue;
+				}
+				const research = researched.value;
+				last = { research, verdict: null };
+
+				const reviewed = validate(
+					"verdict",
+					await callAgent(reviewPrompt(item, requirements, research), {
+						label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 						phase: "Research",
-						schema: toWorkflowSchema("research"),
-					},
-				),
-			);
-			last.verdict = null;
-			if (!researched.ok) {
-				problems = ["研究員沒有回傳符合格式的研究結果"];
-				continue;
-			}
-			const research = researched.value;
-			last.research = research;
+						schema: toWorkflowSchema("verdict"),
+						effort: "high",
+					}),
+				);
+				if (!reviewed.ok) {
+					problems = ["審核員沒有回傳符合格式的審核結果"];
+					continue;
+				}
+				const verdict = reviewed.value;
+				last = { research, verdict };
+				for (const question of verdict.questionsForOwner) {
+					ownerQuestions.add(question);
+				}
 
-			const reviewed = validate(
-				"verdict",
-				await callAgent(reviewPrompt(item, requirements, research), {
-					label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
-					phase: "Research",
-					schema: toWorkflowSchema("verdict"),
-					effort: "high",
-				}),
-			);
-			if (!reviewed.ok) {
-				problems = ["審核員沒有回傳符合格式的審核結果"];
-				continue;
+				const unmet = unmetRequirements(verdict, requirements);
+				if (verdict.pass && unmet.length === 0) {
+					runtime.log(`${item.title} 第 ${round} 輪通過`);
+					return {
+						itemId: item.id,
+						status: "passed",
+						rounds: round,
+						research,
+						verdict,
+					};
+				}
+				runtime.log(`${item.title} 第 ${round} 輪未通過`);
+				problems = reviewProblems(verdict, unmet);
 			}
-			const verdict = reviewed.value;
-			last.verdict = verdict;
-			for (const question of verdict.questionsForOwner) {
-				ownerQuestions.add(question);
-			}
-
-			const unmet = unmetRequirements(verdict, requirements);
-			if (verdict.pass && unmet.length === 0) {
-				runtime.log(`${item.title} 第 ${round} 輪通過`);
-				return {
-					itemId: item.id,
-					status: "passed",
-					rounds: round,
-					research,
-					verdict,
-				};
-			}
-			runtime.log(`${item.title} 第 ${round} 輪未通過`);
-			problems = reviewProblems(verdict, unmet);
+		} catch (error) {
+			if (!(error instanceof AgentLimitReached)) throw error;
+			return { itemId: item.id, status: "interrupted", lastAttempt: last };
 		}
 		return {
 			itemId: item.id,
 			status: "stuck",
 			rounds: limits.maxRounds,
-			lastAttempt: { ...last },
+			lastAttempt: last,
 			questions: ownerQuestions.size > 0 ? [...ownerQuestions] : problems,
 		};
-	};
-
-	// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
-	const researchAndReview = async (
-		item: ResearchItem,
-	): Promise<ItemOutcome> => {
-		const last: LastAttempt = { research: null, verdict: null };
-		try {
-			return await reviewLoop(item, last);
-		} catch (error) {
-			if (!(error instanceof AgentLimitReached)) throw error;
-			return { itemId: item.id, status: "interrupted", lastAttempt: last };
-		}
 	};
 
 	const outcomes = await runtime.parallel(
@@ -198,7 +191,7 @@ export async function runResearchReview(
 				itemId: item.id,
 				status: "stuck",
 				rounds: 0,
-				lastAttempt: { research: null, verdict: null },
+				lastAttempt: noAttempt(),
 				questions: ["研究流程異常中止，請重新規劃這個項目"],
 			},
 	);
@@ -221,6 +214,10 @@ export async function runResearchReview(
 }
 
 class AgentLimitReached extends Error {}
+
+function noAttempt(): LastAttempt {
+	return { research: null, verdict: null };
+}
 
 function resolveLimits(given: Partial<Limits> = {}): Limits {
 	const resolve = (field: keyof Limits): number => {
