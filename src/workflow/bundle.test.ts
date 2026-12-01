@@ -8,15 +8,10 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { AgentOptions } from "../engine/research-review.js";
-import { buildWorkflow } from "./build.js";
-
-const workflowPath = new URL(
-	"../../.claude/workflows/legwork-plan.js",
-	import.meta.url,
-);
+import { buildWorkflow, workflowFile } from "./build.js";
 
 function workflowSource(): string {
-	return readFileSync(workflowPath, "utf8");
+	return readFileSync(workflowFile, "utf8");
 }
 
 const requirements: RequirementList = {
