@@ -1,0 +1,440 @@
+import { describe, expect, it } from "vitest";
+import { toWorkflowSchema } from "../contracts/index.js";
+import type { IntegrationResult } from "../contracts/integration.js";
+import type { Itinerary } from "../contracts/itinerary.js";
+import type { PackDefinition } from "../contracts/pack.js";
+import type { RequirementList } from "../contracts/requirements.js";
+import type { ResearchResult } from "../contracts/research.js";
+import type { ReviewVerdict } from "../contracts/verdict.js";
+import { type PlanInput, type PlanResult, runPlan } from "./plan.js";
+import type { AgentOptions, WorkflowRuntime } from "./research-review.js";
+
+const requirements: RequirementList = {
+	requirements: [
+		{ id: "kid-nap", text: "小孩每天 13:00 午睡", appliesTo: ["*"] },
+		{ id: "kid-menu", text: "餐廳要有兒童餐", appliesTo: ["restaurants"] },
+		{ id: "stroller", text: "景點要能推嬰兒車", appliesTo: ["attractions"] },
+	],
+	budget: { amount: 300000, currency: "JPY", covers: "整趟" },
+};
+
+const pack: PackDefinition = {
+	id: "travel",
+	title: "旅行",
+	intakeQuestions: [],
+	items: [
+		{
+			id: "attractions",
+			title: "景點",
+			researchBrief: "找景點",
+			rubric: "動線合理",
+		},
+		{
+			id: "restaurants",
+			title: "餐廳",
+			researchBrief: "找餐廳",
+			rubric: "可帶小孩",
+		},
+		{
+			id: "lodging",
+			title: "住宿",
+			researchBrief: "找住宿",
+			rubric: "離車站近",
+		},
+	],
+	integratorRubric: "不衝突",
+	outputFormat: "itinerary",
+};
+
+const baseInput: PlanInput = {
+	requirements,
+	pack,
+	now: "2027-01-20T09:00:00+08:00",
+};
+
+const applicable: Record<string, string[]> = {
+	attractions: ["kid-nap", "stroller"],
+	restaurants: ["kid-nap", "kid-menu"],
+	lodging: ["kid-nap"],
+};
+
+const allRequirementIds = requirements.requirements.map((r) => r.id);
+
+const itinerary: Itinerary = {
+	formatVersion: 0,
+	generatedAt: "2027-01-20T09:30:00+08:00",
+	trip: {
+		title: "東京親子遊",
+		destination: { name: "東京", countryCode: "JP", timeZone: "Asia/Tokyo" },
+		startDate: "2027-03-28",
+		endDate: "2027-03-28",
+	},
+	practicalInfo: [],
+	bookings: [],
+	todos: [],
+	days: [{ date: "2027-03-28", timeline: [] }],
+};
+
+function integration(
+	extra: Partial<IntegrationResult> = {},
+): IntegrationResult {
+	return {
+		itinerary,
+		coveredRequirementIds: allRequirementIds,
+		gaps: [],
+		...extra,
+	};
+}
+
+function researchFor(itemId: string, version = 1): ResearchResult {
+	return { summary: `${itemId} 研究第 ${version} 版`, entries: [] };
+}
+
+function passing(itemId: string): ReviewVerdict {
+	return {
+		pass: true,
+		checks: (applicable[itemId] ?? []).map((requirementId) => ({
+			requirementId,
+			met: true,
+			evidence: "已確認",
+		})),
+		fixes: [],
+		questionsForOwner: [],
+	};
+}
+
+function failing(itemId: string): ReviewVerdict {
+	return {
+		pass: false,
+		checks: (applicable[itemId] ?? []).map((requirementId) => ({
+			requirementId,
+			met: false,
+			evidence: "沒有提到",
+		})),
+		fixes: ["補上營業時間的來源"],
+		questionsForOwner: ["可以接受步行 20 分鐘嗎"],
+	};
+}
+
+type Reply = unknown | (() => Promise<unknown>);
+type Role = "research" | "review" | "integrate";
+
+/** 研究與審核依項目、統整依次數，依序回傳預先寫好的結果；用完就重複最後一個。 */
+interface Script {
+	research?: Record<string, Reply[]>;
+	review?: Record<string, Reply[]>;
+	integrate?: Reply[];
+}
+
+const schemaRoles: [string, Role][] = [
+	[JSON.stringify(toWorkflowSchema("research")), "research"],
+	[JSON.stringify(toWorkflowSchema("verdict")), "review"],
+	[JSON.stringify(toWorkflowSchema("integration")), "integrate"],
+];
+
+interface Call {
+	role: Role;
+	itemId?: string;
+}
+
+function fakeAgent(script: Script) {
+	const calls: Call[] = [];
+	const agent = async (_prompt: string, options: AgentOptions) => {
+		const schema = JSON.stringify(options.schema);
+		const role = schemaRoles.find(([known]) => known === schema)?.[1];
+		if (!role) throw new Error(`未預期的 schema：${options.label}`);
+		if (role === "integrate") {
+			const nth = calls.filter((call) => call.role === role).length;
+			calls.push({ role });
+			const replies = script.integrate ?? [integration()];
+			return reply(replies[Math.min(nth, replies.length - 1)]);
+		}
+		const itemId = pack.items.find((item) =>
+			options.label.includes(item.id),
+		)?.id;
+		if (!itemId) throw new Error(`label 沒有標出研究項目：${options.label}`);
+		const nth = calls.filter(
+			(call) => call.role === role && call.itemId === itemId,
+		).length;
+		calls.push({ role, itemId });
+		const replies =
+			script[role]?.[itemId] ??
+			(role === "research"
+				? [researchFor(itemId, 1), researchFor(itemId, 2)]
+				: [passing(itemId)]);
+		return reply(replies[Math.min(nth, replies.length - 1)]);
+	};
+	return { agent, calls };
+}
+
+function reply(value: Reply): unknown {
+	return typeof value === "function" ? value() : value;
+}
+
+// 與 Workflow 相同：thunk 丟出的例外被吞成 null
+const parallel: WorkflowRuntime["parallel"] = (thunks) =>
+	Promise.all(thunks.map((thunk) => thunk().catch(() => null)));
+
+function runtime(script: Script = {}) {
+	const fake = fakeAgent(script);
+	const run = (input: Partial<PlanInput> = {}) =>
+		runPlan(
+			{ agent: fake.agent, parallel, log: () => {} },
+			{ ...baseInput, ...input },
+		);
+	return { run, calls: fake.calls };
+}
+
+function count(calls: Call[], role: Role, itemId?: string): number {
+	return calls.filter(
+		(call) =>
+			call.role === role && (itemId === undefined || call.itemId === itemId),
+	).length;
+}
+
+function expectStatus<S extends PlanResult["status"]>(
+	result: PlanResult,
+	status: S,
+): Extract<PlanResult, { status: S }> {
+	expect(result.status).toBe(status);
+	if (result.status !== status) throw new Error(`狀態是 ${result.status}`);
+	return result as Extract<PlanResult, { status: S }>;
+}
+
+describe("統整", () => {
+	it("全部項目通過後統整一次，涵蓋所有需求且沒有缺漏時回傳行程", async () => {
+		const { run, calls } = runtime();
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.itinerary).toEqual(itinerary);
+		expect(result.items.map((item) => item.itemId)).toEqual([
+			"attractions",
+			"restaurants",
+			"lodging",
+		]);
+		expect(count(calls, "integrate")).toBe(1);
+		expect(result.agentsUsed).toBe(7);
+	});
+});
+
+describe("研究與審核沒有全部通過", () => {
+	it("有項目卡住時原樣回傳需要擁有者回答，不統整", async () => {
+		const { run, calls } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		expect(result.stuck.map((report) => report.itemId)).toEqual([
+			"restaurants",
+		]);
+		expect(count(calls, "integrate")).toBe(0);
+	});
+
+	it("研究階段撞到 agent 上限時原樣回傳，不統整", async () => {
+		const { run, calls } = runtime();
+
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 3 } }),
+			"agent-limit-reached",
+		);
+
+		expect(result.agentsUsed).toBe(3);
+		expect(count(calls, "integrate")).toBe(0);
+	});
+});
+
+describe("缺漏退回", () => {
+	it("統整結果漏掉只適用某項目的需求時，程式偵測到並只退回該項目重查，再統整", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({ coveredRequirementIds: ["kid-nap", "stroller"] }),
+				integration(),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research", "restaurants")).toBe(2);
+		expect(count(calls, "research", "attractions")).toBe(1);
+		expect(count(calls, "research", "lodging")).toBe(1);
+		expect(
+			result.items.find((item) => item.itemId === "restaurants")?.research,
+		).toEqual(researchFor("restaurants", 2));
+		expect(result.agentsUsed).toBe(10);
+	});
+
+	it("統整員自稱涵蓋但沒列出的需求仍算漏掉；不認得的需求 id 不影響判斷", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({
+					coveredRequirementIds: ["kid-nap", "kid-menu", "not-a-requirement"],
+				}),
+				integration(),
+			],
+		});
+
+		expectStatus(await run(), "ready");
+
+		expect(count(calls, "research", "attractions")).toBe(2);
+		expect(count(calls, "research", "restaurants")).toBe(1);
+	});
+
+	it("統整員回報的缺漏退回對應項目，且只重跑那些項目", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({
+					gaps: [
+						{ itemId: "lodging", problem: "住宿離第一天的景點太遠" },
+						{ itemId: "attractions", problem: "第二天景點沒有休息時間" },
+					],
+				}),
+				integration(),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "research", "lodging")).toBe(2);
+		expect(count(calls, "review", "lodging")).toBe(2);
+		expect(count(calls, "research", "attractions")).toBe(2);
+		expect(count(calls, "research", "restaurants")).toBe(1);
+		expect(count(calls, "review", "restaurants")).toBe(1);
+		expect(result.items.map((item) => item.itemId)).toEqual([
+			"attractions",
+			"restaurants",
+			"lodging",
+		]);
+	});
+
+	it("適用全部項目的需求沒被涵蓋時，退回統整員指定的項目", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({
+					coveredRequirementIds: ["kid-menu", "stroller"],
+					gaps: [
+						{
+							itemId: "restaurants",
+							requirementId: "kid-nap",
+							problem: "午餐排在午睡時段",
+						},
+					],
+				}),
+				integration(),
+			],
+		});
+
+		expectStatus(await run(), "ready");
+
+		expect(count(calls, "research", "restaurants")).toBe(2);
+		expect(count(calls, "research", "attractions")).toBe(1);
+		expect(count(calls, "research", "lodging")).toBe(1);
+	});
+
+	it("適用全部項目的需求沒被涵蓋且統整員沒指定項目時，不重查任何項目，用掉一次統整", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({ coveredRequirementIds: ["kid-menu", "stroller"] }),
+				integration(),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research")).toBe(3);
+		expect(result.agentsUsed).toBe(8);
+	});
+
+	it("缺漏歸屬全部項目或不存在的項目時不能退回，用掉一次統整", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({
+					gaps: [
+						{ itemId: "*", problem: "總花費超出預算" },
+						{ itemId: "tickets", problem: "沒有門票資訊" },
+					],
+				}),
+				integration(),
+			],
+		});
+
+		expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research")).toBe(3);
+	});
+});
+
+describe("統整次數上限", () => {
+	it("預設統整 2 次仍有缺漏時，狀態為需要擁有者決定取捨，列出最後一次的未解決問題", async () => {
+		const last = integration({
+			coveredRequirementIds: ["kid-menu", "stroller"],
+			gaps: [{ itemId: "*", problem: "總花費超出預算" }],
+		});
+		const { run, calls } = runtime({ integrate: [last] });
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(result.unresolved).toEqual([
+			{ itemId: "*", problem: "總花費超出預算" },
+			{
+				itemId: "*",
+				problem: "需求 [kid-nap] 沒有被行程涵蓋：小孩每天 13:00 午睡",
+			},
+		]);
+		expect(result.lastIntegration).toEqual(last);
+		expect(result.items).toHaveLength(3);
+		expect(result.agentsUsed).toBe(8);
+	});
+
+	it("統整次數上限可由呼叫端調整", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "*", problem: "超出預算" }] }),
+			],
+		});
+
+		expectStatus(
+			await run({ limits: { maxIntegrationPasses: 3 } }),
+			"needs-owner-decision",
+		);
+
+		expect(count(calls, "integrate")).toBe(3);
+	});
+
+	it("最後一次統整仍有可退回的缺漏時，不再重查，直接請擁有者決定", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({
+					gaps: [{ itemId: "lodging", problem: "住宿離景點太遠" }],
+				}),
+			],
+		});
+
+		const result = expectStatus(
+			await run({ limits: { maxIntegrationPasses: 1 } }),
+			"needs-owner-decision",
+		);
+
+		expect(result.unresolved).toEqual([
+			{ itemId: "lodging", problem: "住宿離景點太遠" },
+		]);
+		expect(count(calls, "research", "lodging")).toBe(1);
+	});
+
+	it.each([0, -1, 1.5])(
+		"統整次數上限 %s 不是正整數時丟出錯誤且不派出 agent",
+		async (value) => {
+			const { run, calls } = runtime();
+
+			await expect(
+				run({ limits: { maxIntegrationPasses: value } }),
+			).rejects.toThrow(RangeError);
+			expect(calls).toHaveLength(0);
+		},
+	);
+});
