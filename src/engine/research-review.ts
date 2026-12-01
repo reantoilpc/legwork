@@ -112,7 +112,8 @@ export async function runResearchReview(
 	): Promise<PassedItem | StuckItem> => {
 		const requirements = applicableRequirements(input.requirements, item);
 		let problems: string[] = [];
-		let ownerQuestions: string[] = [];
+		// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
+		const ownerQuestions = new Set<string>();
 		for (let round = 1; round <= limits.maxRounds; round++) {
 			const researched: ValidationResult<"research"> = validate(
 				"research",
@@ -148,8 +149,8 @@ export async function runResearchReview(
 			}
 			const verdict = reviewed.value;
 			last.verdict = verdict;
-			if (verdict.questionsForOwner.length > 0) {
-				ownerQuestions = verdict.questionsForOwner;
+			for (const question of verdict.questionsForOwner) {
+				ownerQuestions.add(question);
 			}
 
 			const unmet = unmetRequirements(verdict, requirements);
@@ -171,7 +172,7 @@ export async function runResearchReview(
 			status: "stuck",
 			rounds: limits.maxRounds,
 			lastAttempt: { ...last },
-			questions: ownerQuestions.length > 0 ? ownerQuestions : problems,
+			questions: ownerQuestions.size > 0 ? [...ownerQuestions] : problems,
 		};
 	};
 

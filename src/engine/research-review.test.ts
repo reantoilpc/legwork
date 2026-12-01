@@ -306,7 +306,7 @@ describe("研究與審核迴圈", () => {
 			return result.questions;
 		}
 
-		it("優先採用審核員最後一輪列出的 questionsForOwner，只列卡住的項目", async () => {
+		it("優先採用審核員列出的 questionsForOwner，只列卡住的項目", async () => {
 			const { run } = runtime({
 				review: {
 					restaurants: [
@@ -321,7 +321,10 @@ describe("研究與審核迴圈", () => {
 			const result = await run({ limits: { maxRounds: 2 } });
 
 			expect(questionsOf(result)).toEqual([
-				{ itemId: "restaurants", questions: ["可以接受排隊 30 分鐘嗎？"] },
+				{
+					itemId: "restaurants",
+					questions: ["第一輪的問題", "可以接受排隊 30 分鐘嗎？"],
+				},
 			]);
 		});
 
@@ -404,17 +407,49 @@ describe("研究與審核迴圈", () => {
 				},
 			],
 		] satisfies [string, Script][])(
-			"最後一輪%s時，保留之前最近一次非空的 questionsForOwner",
+			"最後一輪%s時，仍保留之前各輪的 questionsForOwner",
 			async (_case, script) => {
 				const { run } = runtime(script);
 
 				const result = await run({ limits: { maxRounds: 4 } });
 
 				expect(questionsOf(result)).toEqual([
-					{ itemId: "restaurants", questions: ["最近的問題"] },
+					{ itemId: "restaurants", questions: ["較早的問題", "最近的問題"] },
 				]);
 			},
 		);
+
+		it("各輪不同的 questionsForOwner 依出現順序都保留，重複的只出現一次", async () => {
+			const { run } = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", { questionsForOwner: ["預算可以超支嗎？"] }),
+						failing("restaurants", {
+							questionsForOwner: [
+								"可以接受排隊 30 分鐘嗎？",
+								"預算可以超支嗎？",
+							],
+						}),
+						failing("restaurants", {
+							questionsForOwner: ["預算可以超支嗎？", "要訂位嗎？"],
+						}),
+					],
+				},
+			});
+
+			const result = await run({ limits: { maxRounds: 3 } });
+
+			expect(questionsOf(result)).toEqual([
+				{
+					itemId: "restaurants",
+					questions: [
+						"預算可以超支嗎？",
+						"可以接受排隊 30 分鐘嗎？",
+						"要訂位嗎？",
+					],
+				},
+			]);
+		});
 	});
 
 	describe("agent 總數上限", () => {
