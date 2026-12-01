@@ -217,12 +217,14 @@ export class ResearchSession {
 
 					const reviewed = validate(
 						"verdict",
-						await this.callAgent(reviewPrompt(item, requirements, research), {
-							label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
-							phase: "Research",
-							schema: toWorkflowSchema("verdict"),
-							effort: "high",
-						}),
+						notPassingWhileAsking(
+							await this.callAgent(reviewPrompt(item, requirements, research), {
+								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
+								phase: "Research",
+								schema: toWorkflowSchema("verdict"),
+								effort: "high",
+							}),
+						),
 					);
 					if (!reviewed.ok) {
 						problems = ["審核員沒有回傳符合格式的審核結果"];
@@ -245,6 +247,15 @@ export class ResearchSession {
 							verdict,
 						};
 					}
+					// 研究員查不出只有擁有者知道的事，再重查只是白花 agent
+					if (
+						unmet.length === 0 &&
+						verdict.fixes.length === 0 &&
+						verdict.questionsForOwner.length > 0
+					) {
+						runtime.log(`${item.title} 第 ${round} 輪只剩要問擁有者的問題`);
+						return stuck(round, ["只剩要問擁有者的問題，重查無法解決"]);
+					}
 					runtime.log(`${item.title} 第 ${round} 輪未通過`);
 					problems = reviewProblems(verdict, unmet);
 				}
@@ -252,14 +263,18 @@ export class ResearchSession {
 				if (!(error instanceof AgentLimitReached)) throw error;
 				return { itemId: item.id, status: "interrupted", lastAttempt: last };
 			}
-			return {
-				itemId: item.id,
-				status: "stuck",
-				rounds: limits.maxRounds,
-				lastAttempt: last,
-				questions: [...ownerQuestions],
-				problems,
-			};
+			return stuck(limits.maxRounds, problems);
+
+			function stuck(rounds: number, reasons: string[]): StuckItem {
+				return {
+					itemId: item.id,
+					status: "stuck",
+					rounds,
+					lastAttempt: last,
+					questions: [...ownerQuestions],
+					problems: reasons,
+				};
+			}
 		};
 
 		const outcomes = await runtime.parallel(
@@ -345,6 +360,21 @@ function unmetRequirements(
 			.map((check) => check.requirementId),
 	);
 	return requirements.filter((requirement) => !met.has(requirement.id));
+}
+
+/**
+ * 審核員常在需求都符合、只剩要問擁有者的事時判通過（#13 實測）。
+ * 契約不允許有問題還判通過；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取。
+ */
+function notPassingWhileAsking(raw: unknown): unknown {
+	if (typeof raw !== "object" || raw === null) return raw;
+	const { pass, questionsForOwner } = raw as {
+		pass?: unknown;
+		questionsForOwner?: unknown;
+	};
+	const asking =
+		Array.isArray(questionsForOwner) && questionsForOwner.length > 0;
+	return pass === true && asking ? { ...raw, pass: false } : raw;
 }
 
 function reviewProblems(

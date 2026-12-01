@@ -511,6 +511,59 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
+	describe("審核只剩要問擁有者的問題時", () => {
+		const question = "飯店在哪一區？";
+		const researchCalls = (calls: { role: string; itemId: string }[]) =>
+			calls.filter(
+				(call) => call.itemId === "restaurants" && call.role === "research",
+			);
+
+		it.each([
+			["判通過", { ...passing("restaurants"), questionsForOwner: [question] }],
+			[
+				"判不通過",
+				{
+					...passing("restaurants"),
+					pass: false,
+					questionsForOwner: [question],
+				},
+			],
+		] satisfies [string, ReviewVerdict][])(
+			"審核員%s、需求都符合也沒有修正意見，只附上問題時，不再重查，直接卡住並保留問題",
+			async (_case, onlyQuestions) => {
+				const { run, calls } = runtime({
+					review: { restaurants: [onlyQuestions] },
+				});
+
+				const result = await run({ limits: { maxRounds: 3 } });
+
+				expect(result.status).toBe("needs-owner-input");
+				expect(item(result, "restaurants")).toMatchObject({
+					status: "stuck",
+					rounds: 1,
+					questions: [question],
+					problems: ["只剩要問擁有者的問題，重查無法解決"],
+					lastAttempt: { research, verdict: { questionsForOwner: [question] } },
+				});
+				expect(researchCalls(calls)).toHaveLength(1);
+			},
+		);
+
+		it("還有修正意見時，即使也附上問題，仍照常重查", async () => {
+			const { run, calls } = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", { questionsForOwner: [question] }),
+					],
+				},
+			});
+
+			await run({ limits: { maxRounds: 2 } });
+
+			expect(researchCalls(calls)).toHaveLength(2);
+		});
+	});
+
 	describe("上限輸入", () => {
 		it("明確傳入 undefined 的欄位沿用預設值", async () => {
 			const { run, calls } = runtime({
