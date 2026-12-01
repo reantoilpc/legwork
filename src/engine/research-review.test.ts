@@ -511,6 +511,41 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
+	describe("審核員判通過但內容與通過不一致時，改當不通過讀取，不丟掉審核內容", () => {
+		it.each([
+			[
+				"附上修正意見",
+				{ ...passing("restaurants"), fixes: ["補上兒童餐的官方來源"] },
+				["補上兒童餐的官方來源"],
+			],
+			[
+				"有需求判為不符合",
+				{
+					...passing("restaurants"),
+					checks: passing("restaurants").checks.map((check) =>
+						check.requirementId === "kid-menu"
+							? { ...check, met: false }
+							: check,
+					),
+				},
+				["以下需求沒有被確認符合：餐廳要有兒童餐"],
+			],
+		] satisfies [string, ReviewVerdict, string[]][])(
+			"%s時，失敗原因取自審核內容",
+			async (_case, inconsistent, expected) => {
+				const { run } = runtime({ review: { restaurants: [inconsistent] } });
+
+				const result = await run({ limits: { maxRounds: 1 } });
+
+				expect(item(result, "restaurants")).toMatchObject({
+					status: "stuck",
+					problems: expected,
+					lastAttempt: { verdict: { pass: false } },
+				});
+			},
+		);
+	});
+
 	describe("審核只剩要問擁有者的問題時", () => {
 		const question = "飯店在哪一區？";
 		const researchCalls = (calls: { role: string; itemId: string }[]) =>

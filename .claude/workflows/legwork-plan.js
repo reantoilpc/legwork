@@ -6909,16 +6909,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             }
             const research = researched.value;
             last = { research, verdict: null };
-            const reviewed = validate2(
-              "verdict",
-              notPassingWhileAsking(
-                await this.callAgent(reviewPrompt(item, requirements, research), {
-                  label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
-                  phase: "Research",
-                  schema: toWorkflowSchema("verdict"),
-                  effort: "high"
-                })
-              )
+            const reviewed = validateVerdict(
+              await this.callAgent(reviewPrompt(item, requirements, research), {
+                label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
+                phase: "Research",
+                schema: toWorkflowSchema("verdict"),
+                effort: "high"
+              })
             );
             if (!reviewed.ok) {
               problems = ["審核員沒有回傳符合格式的審核結果"];
@@ -7015,11 +7012,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
     return requirements.filter((requirement) => !met.has(requirement.id));
   }
-  function notPassingWhileAsking(raw) {
-    if (typeof raw !== "object" || raw === null) return raw;
-    const { pass, questionsForOwner } = raw;
-    const asking = Array.isArray(questionsForOwner) && questionsForOwner.length > 0;
-    return pass === true && asking ? { ...raw, pass: false } : raw;
+  function validateVerdict(raw) {
+    const result = validate2("verdict", raw);
+    if (result.ok || !isClaimingPass(raw)) return result;
+    return validate2("verdict", { ...raw, pass: false });
+  }
+  function isClaimingPass(raw) {
+    return typeof raw === "object" && raw !== null && "pass" in raw && raw.pass === true;
   }
   function reviewProblems(verdict, unmet) {
     if (verdict.fixes.length > 0) return verdict.fixes;

@@ -215,16 +215,13 @@ export class ResearchSession {
 					const research = researched.value;
 					last = { research, verdict: null };
 
-					const reviewed = validate(
-						"verdict",
-						notPassingWhileAsking(
-							await this.callAgent(reviewPrompt(item, requirements, research), {
-								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
-								phase: "Research",
-								schema: toWorkflowSchema("verdict"),
-								effort: "high",
-							}),
-						),
+					const reviewed = validateVerdict(
+						await this.callAgent(reviewPrompt(item, requirements, research), {
+							label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
+							phase: "Research",
+							schema: toWorkflowSchema("verdict"),
+							effort: "high",
+						}),
 					);
 					if (!reviewed.ok) {
 						problems = ["審核員沒有回傳符合格式的審核結果"];
@@ -363,18 +360,22 @@ function unmetRequirements(
 }
 
 /**
- * 審核員常在需求都符合、只剩要問擁有者的事時判通過（#13 實測）。
- * 契約不允許有問題還判通過；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取。
+ * 審核員自稱通過本來就不算數。實測（#13）審核員常判通過卻附上修正意見或問題，
+ * 契約只對通過另加一致性規則；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取，保留修正意見與問題。
  */
-function notPassingWhileAsking(raw: unknown): unknown {
-	if (typeof raw !== "object" || raw === null) return raw;
-	const { pass, questionsForOwner } = raw as {
-		pass?: unknown;
-		questionsForOwner?: unknown;
-	};
-	const asking =
-		Array.isArray(questionsForOwner) && questionsForOwner.length > 0;
-	return pass === true && asking ? { ...raw, pass: false } : raw;
+function validateVerdict(raw: unknown): ValidationResult<"verdict"> {
+	const result = validate("verdict", raw);
+	if (result.ok || !isClaimingPass(raw)) return result;
+	return validate("verdict", { ...raw, pass: false });
+}
+
+function isClaimingPass(raw: unknown): raw is { pass: true } {
+	return (
+		typeof raw === "object" &&
+		raw !== null &&
+		"pass" in raw &&
+		raw.pass === true
+	);
 }
 
 function reviewProblems(
