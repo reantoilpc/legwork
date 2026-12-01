@@ -7247,4 +7247,4 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
   return __toCommonJS(entry_exports);
 })();
 
-return await Legwork.main({ agent, parallel, log, phase }, args);
+return await Legwork.main({ agent, parallel, log }, args);

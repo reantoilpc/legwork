@@ -8,6 +8,9 @@ export const workflowFile = fileURLToPath(
 
 const entryFile = fileURLToPath(new URL("./entry.ts", import.meta.url));
 
+// esbuild 寫進產物的來源路徑註解相對於工作目錄，固定為 repo 根目錄，從哪裡執行都產生同一份檔案
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+
 // Workflow 只接受純字面的 meta，所以整段以固定字串寫出；phases 要與 AgentOptions.phase 用到的值一致
 const meta = `export const meta = {
 	name: "legwork-plan",
@@ -17,7 +20,7 @@ const meta = `export const meta = {
 };
 `;
 
-const invocation = `return await Legwork.main({ agent, parallel, log, phase }, args);
+const invocation = `return await Legwork.main({ agent, parallel, log }, args);
 `;
 
 /**
@@ -54,6 +57,7 @@ const stripZodRandomString: Plugin = {
 /** 產生 `.claude/workflows/legwork-plan.js` 的完整內容。 */
 export async function buildWorkflow(): Promise<string> {
 	const result = await build({
+		absWorkingDir: repoRoot,
 		entryPoints: [entryFile],
 		bundle: true,
 		write: false,

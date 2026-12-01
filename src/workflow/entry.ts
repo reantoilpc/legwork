@@ -14,7 +14,6 @@ export interface WorkflowGlobals {
 	agent(prompt: string, options: AgentOptions): Promise<unknown>;
 	parallel(thunks: (() => Promise<unknown>)[]): Promise<unknown[]>;
 	log(message: string): void;
-	phase(title: string): void;
 }
 
 export async function main(
