@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 // 小寫英數與連字號組成的 slug，例如 kid-nap、restaurants
 export const Id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);

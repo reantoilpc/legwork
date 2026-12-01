@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { NonEmptyText, requireSourceWhenVerified, Source } from "./common.js";
 
 const ResearchEntry = z

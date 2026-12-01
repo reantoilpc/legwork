@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { IntegrationResult } from "./integration.js";
 import { Itinerary } from "./itinerary.js";
 import { PackDefinition } from "./pack.js";

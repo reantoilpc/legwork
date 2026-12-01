@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Id, NonEmptyText, reportDuplicates } from "./common.js";
 
 const RequirementCheck = z.strictObject({
