@@ -103,6 +103,46 @@ export async function runResearchReview(
 	input: ResearchReviewInput,
 ): Promise<ResearchReviewResult> {
 	const limits = resolveLimits(input.limits);
+	assertEveryItemHasRequirements(input);
+	const budget = new AgentBudget(runtime, limits.maxAgents);
+	const items = await researchItems(
+		runtime,
+		input,
+		limits,
+		budget,
+		input.pack.items.map((item) => ({ item, problems: [], prior: null })),
+	);
+	return summarizeOutcomes(runtime, budget, items);
+}
+
+/** 整次規劃共用的 agent 計數；超過上限就丟出 AgentLimitReached。 */
+export class AgentBudget {
+	used = 0;
+
+	constructor(
+		private readonly runtime: WorkflowRuntime,
+		readonly max: number,
+	) {}
+
+	call(prompt: string, options: AgentOptions): Promise<unknown> {
+		if (this.used >= this.max) throw new AgentLimitReached();
+		this.used++;
+		return this.runtime.agent(prompt, options);
+	}
+}
+
+export class AgentLimitReached extends Error {}
+
+/** 要研究的項目，以及研究員一開始就要修正的問題與上一版研究。 */
+export interface ResearchTarget {
+	item: ResearchItem;
+	problems: string[];
+	prior: ResearchResult | null;
+}
+
+export function assertEveryItemHasRequirements(
+	input: ResearchReviewInput,
+): void {
 	// 審核結果判通過時至少要有一筆逐條檢查，沒有適用需求的項目永遠過不了，與其燒掉 agent 不如先擋下
 	const uncovered = input.pack.items.filter(
 		(item) => applicableRequirements(input.requirements, item).length === 0,
@@ -112,27 +152,32 @@ export async function runResearchReview(
 			`需求清單沒有涵蓋這些研究項目：${uncovered.map((item) => item.id).join("、")}`,
 		);
 	}
-	let agentsUsed = 0;
-	const callAgent = (prompt: string, options: AgentOptions) => {
-		if (agentsUsed >= limits.maxAgents) throw new AgentLimitReached();
-		agentsUsed++;
-		return runtime.agent(prompt, options);
-	};
+}
 
+/** 平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。 */
+export async function researchItems(
+	runtime: WorkflowRuntime,
+	input: ResearchReviewInput,
+	limits: Limits,
+	budget: AgentBudget,
+	targets: ResearchTarget[],
+): Promise<ItemOutcome[]> {
 	// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
-	const researchAndReview = async (
-		item: ResearchItem,
-	): Promise<ItemOutcome> => {
+	const researchAndReview = async ({
+		item,
+		problems: initialProblems,
+		prior,
+	}: ResearchTarget): Promise<ItemOutcome> => {
 		const requirements = applicableRequirements(input.requirements, item);
-		let last = noAttempt();
-		let problems: string[] = [];
+		let last: LastAttempt = { research: prior, verdict: null };
+		let problems = initialProblems;
 		// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
 		const ownerQuestions = new Set<string>();
 		try {
 			for (let round = 1; round <= limits.maxRounds; round++) {
 				const researched: ValidationResult<"research"> = validate(
 					"research",
-					await callAgent(
+					await budget.call(
 						researchPrompt(input, item, requirements, last.research, problems),
 						{
 							label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -151,7 +196,7 @@ export async function runResearchReview(
 
 				const reviewed = validate(
 					"verdict",
-					await callAgent(reviewPrompt(item, requirements, research), {
+					await budget.call(reviewPrompt(item, requirements, research), {
 						label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 						phase: "Research",
 						schema: toWorkflowSchema("verdict"),
@@ -197,10 +242,10 @@ export async function runResearchReview(
 	};
 
 	const outcomes = await runtime.parallel(
-		input.pack.items.map((item) => () => researchAndReview(item)),
+		targets.map((target) => () => researchAndReview(target)),
 	);
-	const items = input.pack.items.map(
-		(item, index): ItemOutcome =>
+	return targets.map(
+		({ item }, index): ItemOutcome =>
 			outcomes[index] ?? {
 				itemId: item.id,
 				status: "stuck",
@@ -210,6 +255,14 @@ export async function runResearchReview(
 				problems: ["研究流程異常中止，請重新規劃這個項目"],
 			},
 	);
+}
+
+export function summarizeOutcomes(
+	runtime: WorkflowRuntime,
+	budget: AgentBudget,
+	items: ItemOutcome[],
+): ResearchReviewResult {
+	const agentsUsed = budget.used;
 	const stuck = items
 		.filter((outcome) => outcome.status === "stuck")
 		.map(({ itemId, questions, problems }) => ({
@@ -218,7 +271,7 @@ export async function runResearchReview(
 			problems,
 		}));
 	if (items.some((outcome) => outcome.status === "interrupted")) {
-		runtime.log(`agent 數量達到上限 ${limits.maxAgents}，停止規劃`);
+		runtime.log(`agent 數量達到上限 ${budget.max}，停止規劃`);
 		return { status: "agent-limit-reached", agentsUsed, items, stuck };
 	}
 	const passed = items.filter((outcome) => outcome.status === "passed");
@@ -233,21 +286,26 @@ export async function runResearchReview(
 	};
 }
 
-class AgentLimitReached extends Error {}
-
 function noAttempt(): LastAttempt {
 	return { research: null, verdict: null };
 }
 
-function resolveLimits(given: Partial<Limits> = {}): Limits {
-	const resolve = (field: keyof Limits): number => {
-		const value = given[field];
-		if (value === undefined) return defaultLimits[field];
-		if (!Number.isInteger(value) || value <= 0) {
-			throw new RangeError(`limits.${field} 必須是正整數，收到 ${value}`);
-		}
-		return value;
-	};
+/** 未給的上限用預設值；給了就必須是正整數。 */
+export function resolvePositiveLimit(
+	field: string,
+	value: number | undefined,
+	fallback: number,
+): number {
+	if (value === undefined) return fallback;
+	if (!Number.isInteger(value) || value <= 0) {
+		throw new RangeError(`limits.${field} 必須是正整數，收到 ${value}`);
+	}
+	return value;
+}
+
+export function resolveLimits(given: Partial<Limits> = {}): Limits {
+	const resolve = (field: keyof Limits): number =>
+		resolvePositiveLimit(field, given[field], defaultLimits[field]);
 	return { maxRounds: resolve("maxRounds"), maxAgents: resolve("maxAgents") };
 }
 
