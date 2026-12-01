@@ -16,8 +16,13 @@ export const Amount = z.strictObject({
 // 含時區的 ISO 8601 時間，例如 2026-11-30T10:15:00+08:00
 export const Timestamp = z.iso.datetime({ offset: true });
 
-// 協定只比對 http 或 https，連結要能被家人直接點開查證
-export const WebLink = z.url({ protocol: /^https?$/ });
+// 連結要能被家人直接點開查證。不用 z.url()：它靠 URL 物件解析，Workflow 執行環境沒有 URL（#13 實測）
+// http 或 https 開頭、主機名稱不含空白與 / ? # @，其後的路徑、查詢與錨點都不含空白
+export const WebLink = z
+	.string()
+	.regex(/^https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/, {
+		message: "要是 http 或 https 開頭的完整網址",
+	});
 
 export const Source = z.strictObject({
 	url: WebLink,

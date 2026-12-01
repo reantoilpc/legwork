@@ -75,7 +75,22 @@ const validArgs = {
 };
 
 function research(itemId: string): ResearchResult {
-	return { summary: `${itemId} 的研究`, entries: [] };
+	return {
+		summary: `${itemId} 的研究`,
+		entries: [
+			{
+				name: `${itemId} 的開放時間`,
+				detail: "9:00–17:00",
+				status: "verified",
+				sources: [
+					{
+						url: "https://example.com/hours?lang=ja",
+						retrievedAt: "2027-03-20T09:00:00+08:00",
+					},
+				],
+			},
+		],
+	};
 }
 
 function verdict(itemId: string, pass: boolean): ReviewVerdict {
@@ -118,14 +133,15 @@ function fakeAgent(failing: string[] = []) {
 }
 
 /**
- * 模擬 Workflow 執行環境：沒有 Node API，讀時鐘與亂數會丟例外。
+ * 模擬 Workflow 執行環境：沒有 Node API（實測確認沒有 URL、structuredClone、TextEncoder），
+ * 不能由字串產生程式碼（eval、new Function），讀時鐘與亂數會丟例外。
  * 用獨立的 vm context 執行，限制才不會波及測試框架本身。
  */
 async function runWorkflow(
 	agent: (prompt: string, options: AgentOptions) => Promise<unknown>,
 	args: unknown,
 ): Promise<unknown> {
-	const context = createContext({});
+	const context = createContext({}, { codeGeneration: { strings: false } });
 	runInContext(
 		`
 		Date.now = () => { throw new Error("Date.now 在 Workflow 中不可用"); };
@@ -143,23 +159,13 @@ async function runWorkflow(
 		`,
 		context,
 	);
-	const AsyncFunction = runInContext(
-		"(async function () {}).constructor",
-		context,
-	) as new (
-		...params: string[]
-	) => (...values: unknown[]) => Promise<unknown>;
-	// 開頭的 export 關鍵字；AsyncFunction 主體不能有 export
+	// 開頭的 export 關鍵字；包進函式主體時不能有 export
 	const body = workflowSource().replace(/^export /, "");
-	const script = new AsyncFunction(
-		"agent",
-		"parallel",
-		"pipeline",
-		"phase",
-		"log",
-		"args",
-		body,
-	);
+	// 由 vm 編譯而不是在 context 內用 AsyncFunction 建立，才能同時禁止腳本自己由字串產生程式碼
+	const script = runInContext(
+		`(async function (agent, parallel, pipeline, phase, log, args) {\n${body}\n})`,
+		context,
+	) as (...values: unknown[]) => Promise<unknown>;
 	const parallel = (thunks: (() => Promise<unknown>)[]) =>
 		Promise.all(thunks.map((thunk) => thunk().catch(() => null)));
 	const unavailable = () => {

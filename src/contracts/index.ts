@@ -56,7 +56,11 @@ export interface WorkflowSchema {
  * 拿到 agent 輸出後仍要再呼叫 `validate`。
  */
 export function toWorkflowSchema(kind: ContractKind): WorkflowSchema {
-	const schema = z.toJSONSchema(contracts[kind], { io: "output" });
+	// 實測（#13）：Workflow 的驗證器只認得 draft-07，遇到 2020-12 的 $schema 會拒絕整個 agent 呼叫
+	const { $schema: _, ...schema } = z.toJSONSchema(contracts[kind], {
+		io: "output",
+		target: "draft-07",
+	});
 	if (schema.type !== "object" || typeof schema.properties !== "object") {
 		throw new Error(`${kind} 的根節點不是 object，Workflow 無法使用`);
 	}

@@ -1916,21 +1916,21 @@ ${content.join("\n")}
   function stripTabAndNewline(value) {
     return value.replace(asciiTabOrNewline, "");
   }
-  function urlHostnameOk(url2, hostname) {
+  function urlHostnameOk(url, hostname) {
     hostname.lastIndex = 0;
-    return hostname.test(url2.hostname);
+    return hostname.test(url.hostname);
   }
-  function urlProtocolOk(url2, protocol) {
+  function urlProtocolOk(url, protocol) {
     protocol.lastIndex = 0;
-    return protocol.test(url2.protocol.endsWith(":") ? url2.protocol.slice(0, -1) : url2.protocol);
+    return protocol.test(url.protocol.endsWith(":") ? url.protocol.slice(0, -1) : url.protocol);
   }
   var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
     $ZodStringFormat.init(inst, def);
     inst._zod.check = (payload) => {
       try {
         const trimmed = payload.value.trim();
-        const url2 = validateURL(trimmed, def);
-        if (url2 === URL_BAD_FORMAT) {
+        const url = validateURL(trimmed, def);
+        if (url === URL_BAD_FORMAT) {
           payload.issues.push({
             code: "invalid_format",
             format: "url",
@@ -1941,7 +1941,7 @@ ${content.join("\n")}
           });
           return;
         }
-        if (url2 === URL_UNPARSEABLE) {
+        if (url === URL_UNPARSEABLE) {
           payload.issues.push({
             code: "invalid_format",
             format: "url",
@@ -1951,11 +1951,11 @@ ${content.join("\n")}
           });
           return;
         }
-        if (url2 === true) {
+        if (url === true) {
           payload.value = stripTabAndNewline(trimmed);
           return;
         }
-        if (def.hostname && !urlHostnameOk(url2, def.hostname)) {
+        if (def.hostname && !urlHostnameOk(url, def.hostname)) {
           payload.issues.push({
             code: "invalid_format",
             format: "url",
@@ -1966,7 +1966,7 @@ ${content.join("\n")}
             continue: !def.abort
           });
         }
-        if (def.protocol && !urlProtocolOk(url2, def.protocol)) {
+        if (def.protocol && !urlProtocolOk(url, def.protocol)) {
           payload.issues.push({
             code: "invalid_format",
             format: "url",
@@ -1977,7 +1977,7 @@ ${content.join("\n")}
             continue: !def.abort
           });
         }
-        payload.value = def.normalize ? url2.href : stripTabAndNewline(trimmed);
+        payload.value = def.normalize ? url.href : stripTabAndNewline(trimmed);
         return;
       } catch (_) {
         payload.issues.push({
@@ -5762,9 +5762,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     $ZodURL.init(inst, def);
     ZodStringFormat.init(inst, def);
   });
-  function url(params) {
-    return _url(ZodURL, params);
-  }
   var ZodEmoji = /* @__PURE__ */ $constructor("ZodEmoji", (inst, def) => {
     $ZodEmoji.init(inst, def);
     ZodStringFormat.init(inst, def);
@@ -6312,7 +6309,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     currency: CurrencyCode
   });
   var Timestamp = iso_exports.datetime({ offset: true });
-  var WebLink = url({ protocol: /^https?$/ });
+  var WebLink = string2().regex(/^https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/, {
+    message: "要是 http 或 https 開頭的完整網址"
+  });
   var Source = strictObject({
     url: WebLink,
     retrievedAt: Timestamp
@@ -6796,7 +6795,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return { ok: false, issues: result.error.issues.flatMap(toContractIssues) };
   }
   function toWorkflowSchema(kind) {
-    const schema = toJSONSchema(contracts[kind], { io: "output" });
+    const { $schema: _, ...schema } = toJSONSchema(contracts[kind], {
+      io: "output",
+      target: "draft-07"
+    });
     if (schema.type !== "object" || typeof schema.properties !== "object") {
       throw new Error(`${kind} 的根節點不是 object，Workflow 無法使用`);
     }
