@@ -17,12 +17,12 @@ export const Amount = z.strictObject({
 export const Timestamp = z.iso.datetime({ offset: true });
 
 // 連結要能被家人直接點開查證。不用 z.url()：它靠 URL 物件解析，Workflow 執行環境沒有 URL（#13 實測）
-// http(s) 協定（不分大小寫）、以點分隔的非空主機名稱或 [IPv6]、選填的數字埠號、不含空白的路徑，結尾不能是全形標點
+// http(s) 協定（不分大小寫）、由字母數字與連字號組成的主機名稱或 [IPv6]、選填的數字埠號、不含空白的路徑，且全文沒有非 ASCII 的標點
 export const WebLink = z
 	.string()
 	.regex(
-		/^https?:\/\/(?:[^\s/?#@:.[\]]+(?:\.[^\s/?#@:.[\]]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?(?<![）。、，」』！？：；])$/i,
-		{ message: "要是 http 或 https 開頭的完整網址" },
+		/^(?!.*(?!\p{ASCII})\p{P})https?:\/\/(?:[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?$/iu,
+		{ message: "要是 http 或 https 開頭的完整網址，網址後的全形標點要分開" },
 	);
 
 export const Source = z.strictObject({

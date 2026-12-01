@@ -10,6 +10,9 @@ describe("WebLink", () => {
 		"HTTPS://example.com",
 		"https://[::1]:8080/",
 		"https://example.com/@user",
+		"https://example.com/wiki/Foo_(bar)",
+		"https://files.example.com/a/261017%EF%BC%9Acalender%20202712.pdf",
+		"https://example.com:443/search?q=東京&lang=ja#results",
 	])("接受 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(true);
 	});
@@ -30,6 +33,11 @@ describe("WebLink", () => {
 		"https://example.com:abc",
 		"https://example.com）",
 		"https://example.com/path。",
+		"https://example.com，見下",
+		"https://example.com）/x",
+		"https://example.com】",
+		"https://example.com/《書名》",
+		"https://example.com/……",
 	])("拒絕 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(false);
 	});

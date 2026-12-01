@@ -6310,8 +6310,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   });
   var Timestamp = iso_exports.datetime({ offset: true });
   var WebLink = string2().regex(
-    /^https?:\/\/(?:[^\s/?#@:.[\]]+(?:\.[^\s/?#@:.[\]]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?(?<![）。、，」』！？：；])$/i,
-    { message: "要是 http 或 https 開頭的完整網址" }
+    new RegExp("^(?!.*(?!\\p{ASCII})\\p{P})https?:\\/\\/(?:[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*|\\[[0-9a-f:.]+\\])(?::\\d{1,5})?(?:[/?#]\\S*)?$", "iu"),
+    { message: "要是 http 或 https 開頭的完整網址，網址後的全形標點要分開" }
   );
   var Source = strictObject({
     url: WebLink,
