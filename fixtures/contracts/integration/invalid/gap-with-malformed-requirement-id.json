@@ -1,0 +1,37 @@
+{
+	"reason": "指定退回對象的需求 id 必須是需求清單的 id 格式，程式才能比對",
+	"expectedIssuePath": "gaps.0.requirementId",
+	"document": {
+		"itinerary": {
+			"formatVersion": 0,
+			"generatedAt": "2026-11-30T12:00:00+08:00",
+			"trip": {
+				"title": "東京親子遊",
+				"destination": {
+					"name": "東京",
+					"countryCode": "JP",
+					"timeZone": "Asia/Tokyo"
+				},
+				"startDate": "2027-03-28",
+				"endDate": "2027-03-28"
+			},
+			"practicalInfo": [],
+			"bookings": [],
+			"todos": [],
+			"days": [
+				{
+					"date": "2027-03-28",
+					"timeline": []
+				}
+			]
+		},
+		"coveredRequirementIds": [],
+		"gaps": [
+			{
+				"itemId": "restaurants",
+				"requirementId": "Kid Nap",
+				"problem": "午餐安排在 13:00 午睡時段，請餐廳項目改找能提早用餐的店"
+			}
+		]
+	}
+}

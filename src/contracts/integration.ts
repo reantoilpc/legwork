@@ -11,6 +11,8 @@ export const IntegrationResult = z.strictObject({
 	gaps: z.array(
 		z.strictObject({
 			itemId: ResearchItemRef,
+			/** 適用全部項目的需求沒被涵蓋時，統整員用它指定由 itemId 這個項目負責重查。 */
+			requirementId: Id.optional(),
 			problem: NonEmptyText,
 		}),
 	),
