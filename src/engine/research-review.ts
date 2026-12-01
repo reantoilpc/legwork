@@ -142,11 +142,6 @@ export class ResearchSession {
 		}));
 	}
 
-	/** 平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。 */
-	research(targets: ResearchTarget[]): Promise<ItemOutcome[]> {
-		return this.researchItems(targets);
-	}
-
 	summarize(items: ItemOutcome[]): ResearchReviewResult {
 		const agentsUsed = this.used;
 		const stuck = items
@@ -179,9 +174,8 @@ export class ResearchSession {
 		};
 	}
 
-	private async researchItems(
-		targets: ResearchTarget[],
-	): Promise<ItemOutcome[]> {
+	/** 平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。 */
+	async research(targets: ResearchTarget[]): Promise<ItemOutcome[]> {
 		const { runtime, input, limits } = this;
 		// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
 		const researchAndReview = async ({

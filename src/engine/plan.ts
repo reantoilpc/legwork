@@ -44,7 +44,7 @@ export type PlanResult =
 			itinerary: Itinerary;
 			items: PassedItem[];
 	  }
-	/** 統整後重查的項目卡住或撞到上限時，也回這兩種，形狀與研究審核相同。 */
+	/** 研究審核沒有全部通過，或統整後重查的項目卡住、撞到上限時，回這兩種，形狀與研究審核相同。 */
 	| Exclude<ResearchReviewResult, { status: "all-passed" }>
 	| {
 			status: "needs-owner-decision";
