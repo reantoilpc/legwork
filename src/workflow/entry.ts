@@ -60,9 +60,8 @@ function parseArgs(args: unknown): PlanInput {
 		const problems = [
 			...(shape.success
 				? []
-				: shape.error.issues.map(
-						(issue) =>
-							`args.${issue.path.map(String).join(".")}：${issue.message}`,
+				: shape.error.issues.map((issue) =>
+						problemLine(issue.path.map(String), issue.message),
 					)),
 			...(requirements.ok
 				? []
@@ -82,8 +81,11 @@ function parseArgs(args: unknown): PlanInput {
 }
 
 function issueLines(field: string, issues: ContractIssue[]): string[] {
-	return issues.map(
-		({ path, message }) =>
-			`args.${[field, path].filter(Boolean).join(".")}：${message}`,
+	return issues.map(({ path, message }) =>
+		problemLine([field, ...(path ? [path] : [])], message),
 	);
+}
+
+function problemLine(path: string[], message: string): string {
+	return `${["args", ...path].join(".")}：${message}`;
 }

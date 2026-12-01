@@ -8,6 +8,7 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { AgentOptions } from "../engine/research-review.js";
+import { buildWorkflow } from "./build.js";
 
 const workflowPath = new URL(
 	"../../.claude/workflows/legwork-plan.js",
@@ -186,5 +187,102 @@ describe("以 Workflow 執行打包產物", () => {
 			status: "ready",
 			itinerary: integration.itinerary,
 		});
+	});
+
+	it("有項目一直審核不通過時回傳需要擁有者回答的問題", async () => {
+		const { agent } = fakeAgent(["restaurants"]);
+
+		const result = await runWorkflow(agent, validArgs);
+
+		expect(result).toMatchObject({
+			status: "needs-owner-input",
+			stuck: [
+				{
+					itemId: "restaurants",
+					questions: ["可以接受沒有兒童餐嗎"],
+					problems: ["補上兒童餐的來源"],
+				},
+			],
+		});
+	});
+
+	it("agent 數量撞到上限時停止並回報", async () => {
+		const { agent, calls } = fakeAgent();
+
+		const result = await runWorkflow(agent, {
+			...validArgs,
+			limits: { maxAgents: 3 },
+		});
+
+		expect(result).toMatchObject({
+			status: "agent-limit-reached",
+			agentsUsed: 3,
+		});
+		expect(calls).toHaveLength(3);
+	});
+
+	it.each([
+		["缺少需求清單", { pack, now: validArgs.now }, "args.requirements"],
+		[
+			"套件不合格",
+			{ ...validArgs, pack: { ...pack, items: [] } },
+			"args.pack.items",
+		],
+		[
+			"現在時間沒有時區",
+			{ ...validArgs, now: "2027-03-20T09:00:00" },
+			"args.now",
+		],
+		[
+			"上限不是正整數",
+			{ ...validArgs, limits: { maxAgents: 0 } },
+			"args.limits.maxAgents",
+		],
+		["沒有傳入 args", undefined, "args："],
+	])("%s時丟出列出問題的錯誤，且不派 agent", async (_case, args, path) => {
+		const { agent, calls } = fakeAgent();
+
+		await expect(runWorkflow(agent, args)).rejects.toThrow(path);
+		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("打包產物符合 Workflow 腳本規則", () => {
+	it("開頭是純字面的 meta，phases 與引擎使用的階段一致", () => {
+		const source = workflowSource();
+		expect(source.startsWith("export const meta = {")).toBe(true);
+		const literal = source.slice(
+			"export const meta = ".length,
+			source.indexOf("\n};\n") + 2,
+		);
+		// 把未加引號的屬性名稱補上引號、去掉結尾逗號；有變數、呼叫或樣板字串時 JSON 解析會失敗
+		const json = literal
+			.replace(/^(\s*)([A-Za-z_$][\w$]*):/gm, '$1"$2":')
+			.replace(/([{,]\s*)([A-Za-z_$][\w$]*):/g, '$1"$2":')
+			.replace(/,(\s*[}\]])/g, "$1");
+
+		expect(JSON.parse(json)).toMatchObject({
+			name: "legwork-plan",
+			phases: [{ title: "Research" }, { title: "Integrate" }],
+		});
+	});
+
+	it.each([
+		// 行首的 import 敘述
+		["import 敘述", /^\s*import\s/m],
+		// 動態 import(...)
+		["動態 import", /\bimport\s*\(/],
+		// require(...) 呼叫
+		["require", /\brequire\s*\(/],
+		["Date.now", /\bDate\.now\b/],
+		["Math.random", /\bMath\.random\b/],
+		// 不帶參數的 new Date() 或省略括號的 new Date
+		["無參數的 new Date", /\bnew Date\s*(\(\s*\)|[^\s(])/],
+	])("不含 %s", (_name, pattern) => {
+		expect(workflowSource()).not.toMatch(pattern);
+	});
+
+	it("與目前原始碼重新打包的結果一致（改了原始碼要重跑 npm run build:workflow）", async () => {
+		expect(await buildWorkflow()).toBe(workflowSource());
 	});
 });

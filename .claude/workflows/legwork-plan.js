@@ -7219,7 +7219,7 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
     if (!shape.success || !requirements.ok || !pack.ok) {
       const problems = [
         ...shape.success ? [] : shape.error.issues.map(
-          (issue2) => `args.${issue2.path.map(String).join(".")}：${issue2.message}`
+          (issue2) => problemLine(issue2.path.map(String), issue2.message)
         ),
         ...requirements.ok ? [] : issueLines("requirements", requirements.issues),
         ...pack.ok ? [] : issueLines("pack", pack.issues)
@@ -7238,8 +7238,11 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
   }
   function issueLines(field, issues) {
     return issues.map(
-      ({ path, message }) => `args.${[field, path].filter(Boolean).join(".")}：${message}`
+      ({ path, message }) => problemLine([field, ...path ? [path] : []], message)
     );
+  }
+  function problemLine(path, message) {
+    return `${["args", ...path].join(".")}：${message}`;
   }
   return __toCommonJS(entry_exports);
 })();
