@@ -105,8 +105,10 @@ const schemaRoles = [
 /** failing 裡的項目審核一律不通過；其餘照常通過。 */
 function fakeAgent(failing: string[] = []) {
 	const calls: string[] = [];
+	const phases = new Set<string | undefined>();
 	const agent = async (_prompt: string, options: AgentOptions) => {
 		calls.push(options.label);
+		phases.add(options.phase);
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
 		if (role === "integrate") return integration;
@@ -117,7 +119,7 @@ function fakeAgent(failing: string[] = []) {
 		if (role === "research") return research(itemId);
 		return verdict(itemId, !failing.includes(itemId));
 	};
-	return { agent, calls };
+	return { agent, calls, phases };
 }
 
 /**
@@ -179,8 +181,8 @@ async function runWorkflow(
 }
 
 describe("以 Workflow 執行打包產物", () => {
-	it("全部項目通過且統整涵蓋所有需求時回傳行程", async () => {
-		const { agent } = fakeAgent();
+	it("全部項目通過且統整涵蓋所有需求時回傳行程，用到的階段都列在 meta", async () => {
+		const { agent, phases } = fakeAgent();
 
 		const result = await runWorkflow(agent, validArgs);
 
@@ -188,6 +190,8 @@ describe("以 Workflow 執行打包產物", () => {
 			status: "ready",
 			itinerary: integration.itinerary,
 		});
+		const declared = parseMeta().phases.map((phase) => phase.title);
+		expect([...phases].sort()).toEqual([...declared].sort());
 	});
 
 	it("有項目一直審核不通過時回傳需要擁有者回答的問題", async () => {
@@ -248,27 +252,27 @@ describe("以 Workflow 執行打包產物", () => {
 	});
 });
 
-describe("打包產物符合 Workflow 腳本規則", () => {
-	it("開頭是純字面的 meta，phases 與引擎使用的階段一致", () => {
-		const source = workflowSource();
-		expect(source.startsWith("export const meta = {")).toBe(true);
-		const literal = source.slice(
-			"export const meta = ".length,
-			source.indexOf("\n};\n") + 2,
-		);
-		// 轉成 JSON 解析；有變數、呼叫或樣板字串時 JSON 解析會失敗
-		const json = literal
-			// 行首未加引號的屬性名稱
-			.replace(/^(\s*)([A-Za-z_$][\w$]*):/gm, '$1"$2":')
-			// 同一行內接在 { 或 , 後面、未加引號的屬性名稱
-			.replace(/([{,]\s*)([A-Za-z_$][\w$]*):/g, '$1"$2":')
-			// 物件或陣列結尾前多餘的逗號
-			.replace(/,(\s*[}\]])/g, "$1");
+/** 把開頭的 meta 字面轉成 JSON 解析；有變數、呼叫或樣板字串時 JSON 解析會失敗。 */
+function parseMeta(): { name: string; phases: { title: string }[] } {
+	const source = workflowSource();
+	const literal = source.slice(
+		"export const meta = ".length,
+		source.indexOf("\n};\n") + 2,
+	);
+	const json = literal
+		// 行首未加引號的屬性名稱
+		.replace(/^(\s*)([A-Za-z_$][\w$]*):/gm, '$1"$2":')
+		// 同一行內接在 { 或 , 後面、未加引號的屬性名稱
+		.replace(/([{,]\s*)([A-Za-z_$][\w$]*):/g, '$1"$2":')
+		// 物件或陣列結尾前多餘的逗號
+		.replace(/,(\s*[}\]])/g, "$1");
+	return JSON.parse(json);
+}
 
-		expect(JSON.parse(json)).toMatchObject({
-			name: "legwork-plan",
-			phases: [{ title: "Research" }, { title: "Integrate" }],
-		});
+describe("打包產物符合 Workflow 腳本規則", () => {
+	it("開頭是純字面的 meta", () => {
+		expect(workflowSource().startsWith("export const meta = {")).toBe(true);
+		expect(parseMeta()).toMatchObject({ name: "legwork-plan" });
 	});
 
 	it.each([
