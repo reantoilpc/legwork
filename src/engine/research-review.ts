@@ -92,6 +92,8 @@ export type ResearchReviewResult =
 			status: "agent-limit-reached";
 			agentsUsed: number;
 			items: ItemOutcome[];
+			/** 撞到上限前已卡住的項目，與 needs-owner-input 一樣彙整，擁有者不必等重跑才看到。 */
+			stuck: StuckReport[];
 	  };
 
 type Requirement = RequirementList["requirements"][number];
@@ -208,9 +210,16 @@ export async function runResearchReview(
 				problems: ["研究流程異常中止，請重新規劃這個項目"],
 			},
 	);
+	const stuck = items
+		.filter((outcome) => outcome.status === "stuck")
+		.map(({ itemId, questions, problems }) => ({
+			itemId,
+			questions,
+			problems,
+		}));
 	if (items.some((outcome) => outcome.status === "interrupted")) {
 		runtime.log(`agent 數量達到上限 ${limits.maxAgents}，停止規劃`);
-		return { status: "agent-limit-reached", agentsUsed, items };
+		return { status: "agent-limit-reached", agentsUsed, items, stuck };
 	}
 	const passed = items.filter((outcome) => outcome.status === "passed");
 	if (passed.length === items.length) {
@@ -220,13 +229,7 @@ export async function runResearchReview(
 		status: "needs-owner-input",
 		agentsUsed,
 		items,
-		stuck: items
-			.filter((outcome) => outcome.status === "stuck")
-			.map(({ itemId, questions, problems }) => ({
-				itemId,
-				questions,
-				problems,
-			})),
+		stuck,
 	};
 }
 

@@ -627,11 +627,15 @@ describe("研究與審核迴圈", () => {
 				"agentsUsed",
 				"items",
 				"status",
+				"stuck",
 			]);
 			expect(result.items.map((outcome) => outcome.status).sort()).toEqual([
 				"interrupted",
 				"interrupted",
 			]);
+			if (result.status === "agent-limit-reached") {
+				expect(result.stuck).toEqual([]);
+			}
 			// 交錯派出：restaurants 第 2 輪研究是第 6 個 agent，保留第 1 輪的研究與審核
 			expect(item(result, "restaurants")).toMatchObject({
 				status: "interrupted",
@@ -654,7 +658,7 @@ describe("研究與審核迴圈", () => {
 			expect(item(result, "restaurants").status).toBe("interrupted");
 		});
 
-		it("已有項目卡住、另一項目撞到上限時，仍回報為撞到上限", async () => {
+		it("已有項目卡住、另一項目撞到上限時，回報為撞到上限，並彙整卡住項目的問題與失敗原因", async () => {
 			const { run } = runtime({
 				review: {
 					attractions: [failing("attractions")],
@@ -668,6 +672,15 @@ describe("研究與審核迴圈", () => {
 			expect(result.status).toBe("agent-limit-reached");
 			expect(item(result, "attractions").status).toBe("stuck");
 			expect(item(result, "restaurants").status).toBe("interrupted");
+			if (result.status === "agent-limit-reached") {
+				expect(result.stuck).toEqual([
+					{
+						itemId: "attractions",
+						questions: [],
+						problems: ["補上營業時間的來源"],
+					},
+				]);
+			}
 		});
 
 		it("agent 因其他原因丟出例外時不誤報為撞到上限", async () => {
