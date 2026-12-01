@@ -1,22 +1,19 @@
 import { toWorkflowSchema, validate } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { Itinerary } from "../contracts/itinerary.js";
-import type { RequirementList } from "../contracts/requirements.js";
+import type { Requirement } from "../contracts/requirements.js";
 import {
-	AgentBudget,
 	AgentLimitReached,
-	assertEveryItemHasRequirements,
 	defaultLimits,
 	type ItemOutcome,
 	type Limits,
 	type PassedItem,
 	type ResearchReviewInput,
 	type ResearchReviewResult,
+	ResearchSession,
 	type ResearchTarget,
-	researchItems,
 	resolveLimits,
 	resolvePositiveLimit,
-	summarizeOutcomes,
 	type WorkflowRuntime,
 } from "./research-review.js";
 
@@ -59,8 +56,6 @@ export type PlanResult =
 			lastIntegration: IntegrationResult | null;
 	  };
 
-type Requirement = RequirementList["requirements"][number];
-
 const invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
 
 export async function runPlan(
@@ -68,18 +63,9 @@ export async function runPlan(
 	input: PlanInput,
 ): Promise<PlanResult> {
 	const limits = resolvePlanLimits(input.limits);
-	assertEveryItemHasRequirements(input);
-	const budget = new AgentBudget(runtime, limits.maxAgents);
-	const researched = summarizeOutcomes(
-		runtime,
-		budget,
-		await researchItems(
-			runtime,
-			input,
-			limits,
-			budget,
-			input.pack.items.map((item) => ({ item, problems: [], prior: null })),
-		),
+	const session = new ResearchSession(runtime, input, limits);
+	const researched = session.summarize(
+		await session.research(session.allItems()),
 	);
 	if (researched.status !== "all-passed") return researched;
 
@@ -89,18 +75,21 @@ export async function runPlan(
 	for (let pass = 1; pass <= limits.maxIntegrationPasses; pass++) {
 		let output: unknown;
 		try {
-			output = await budget.call(integrationPrompt(input, items, unresolved), {
-				label: `統整：第 ${pass} 次`,
-				phase: "Integrate",
-				schema: toWorkflowSchema("integration"),
-				effort: "high",
-			});
+			output = await session.callAgent(
+				integrationPrompt(input, items, unresolved),
+				{
+					label: `統整：第 ${pass} 次`,
+					phase: "Integrate",
+					schema: toWorkflowSchema("integration"),
+					effort: "high",
+				},
+			);
 		} catch (error) {
 			if (!(error instanceof AgentLimitReached)) throw error;
-			runtime.log(`agent 數量達到上限 ${budget.max}，停止規劃`);
+			session.logLimitReached();
 			return {
 				status: "agent-limit-reached",
-				agentsUsed: budget.used,
+				agentsUsed: session.agentsUsed,
 				items,
 				stuck: [],
 			};
@@ -117,38 +106,34 @@ export async function runPlan(
 			runtime.log(`第 ${pass} 次統整完成`);
 			return {
 				status: "ready",
-				agentsUsed: budget.used,
+				agentsUsed: session.agentsUsed,
 				itinerary: lastIntegration.itinerary,
 				items,
 			};
 		}
 		unresolved = review.unresolved;
 		// 重查後已沒有統整機會驗證，與其多花 agent 不如直接交給擁有者
-		if (pass === limits.maxIntegrationPasses || review.retries.size === 0) {
-			continue;
-		}
+		if (pass === limits.maxIntegrationPasses) continue;
+		// 沒有能退回的項目時不重查，下一次統整會帶著未解決的問題請統整員指定項目
+		if (review.retries.size === 0) continue;
 		runtime.log(
 			`第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`,
 		);
-		const rerun = await researchItems(
-			runtime,
-			input,
-			limits,
-			budget,
+		const rerun = await session.research(
 			retryTargets(input, items, review.retries),
 		);
 		const merged = items.map(
 			(passed): ItemOutcome =>
 				rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed,
 		);
-		const summary = summarizeOutcomes(runtime, budget, merged);
+		const summary = session.summarize(merged);
 		if (summary.status !== "all-passed") return summary;
 		items = summary.items;
 	}
 	runtime.log(`統整 ${limits.maxIntegrationPasses} 次仍有缺漏，請擁有者決定`);
 	return {
 		status: "needs-owner-decision",
-		agentsUsed: budget.used,
+		agentsUsed: session.agentsUsed,
 		items,
 		unresolved,
 		lastIntegration,
@@ -172,7 +157,7 @@ interface IntegrationReview {
 	retries: Map<string, string[]>;
 }
 
-/** 涵蓋率由程式計算，不採信統整員自己的判斷。 */
+/** 是否涵蓋全部需求由程式拿需求清單逐條比對，不看統整員有沒有列出缺漏。 */
 function reviewIntegration(
 	input: PlanInput,
 	result: IntegrationResult,

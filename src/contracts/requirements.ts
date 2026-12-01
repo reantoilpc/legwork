@@ -40,3 +40,4 @@ export const RequirementList = z
 	});
 
 export type RequirementList = z.infer<typeof RequirementList>;
+export type Requirement = RequirementList["requirements"][number];
