@@ -86,13 +86,7 @@ export async function runPlan(
 			);
 		} catch (error) {
 			if (!(error instanceof AgentLimitReached)) throw error;
-			session.logLimitReached();
-			return {
-				status: "agent-limit-reached",
-				agentsUsed: session.agentsUsed,
-				items,
-				stuck: [],
-			};
+			return session.limitReached(items);
 		}
 		const integrated = validate("integration", output);
 		if (!integrated.ok) {
