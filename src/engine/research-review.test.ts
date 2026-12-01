@@ -190,8 +190,8 @@ describe("研究與審核迴圈", () => {
 		expect(Object.keys(result).sort()).toEqual([
 			"agentsUsed",
 			"items",
-			"questions",
 			"status",
+			"stuck",
 		]);
 		expect(item(result, "restaurants")).toMatchObject({
 			status: "stuck",
@@ -315,17 +315,15 @@ describe("研究與審核迴圈", () => {
 		}
 	});
 
-	describe("卡住項目要問擁有者的問題", () => {
-		function questionsOf(
-			result: Awaited<ReturnType<typeof runResearchReview>>,
-		) {
+	describe("卡住項目要問擁有者的問題與失敗原因", () => {
+		function stuckOf(result: Awaited<ReturnType<typeof runResearchReview>>) {
 			if (result.status !== "needs-owner-input") {
 				throw new Error(`預期需要擁有者回答，實際為 ${result.status}`);
 			}
-			return result.questions;
+			return result.stuck;
 		}
 
-		it("優先採用審核員列出的 questionsForOwner，只列卡住的項目", async () => {
+		it("問題收集各輪審核員列出的 questionsForOwner，失敗原因用最後一輪的修正意見，只列卡住的項目", async () => {
 			const { run } = runtime({
 				review: {
 					restaurants: [
@@ -339,15 +337,16 @@ describe("研究與審核迴圈", () => {
 
 			const result = await run({ limits: { maxRounds: 2 } });
 
-			expect(questionsOf(result)).toEqual([
+			expect(stuckOf(result)).toEqual([
 				{
 					itemId: "restaurants",
 					questions: ["第一輪的問題", "可以接受排隊 30 分鐘嗎？"],
+					problems: ["補上營業時間的來源"],
 				},
 			]);
 		});
 
-		it("審核員沒有列問題時，改用最後一輪的修正意見", async () => {
+		it("審核員沒有列問題時，問題為空，失敗原因是最後一輪的修正意見", async () => {
 			const { run } = runtime({
 				review: {
 					restaurants: [
@@ -359,8 +358,12 @@ describe("研究與審核迴圈", () => {
 
 			const result = await run({ limits: { maxRounds: 2 } });
 
-			expect(questionsOf(result)).toEqual([
-				{ itemId: "restaurants", questions: ["找不到兒童餐的資料"] },
+			expect(stuckOf(result)).toEqual([
+				{
+					itemId: "restaurants",
+					questions: [],
+					problems: ["找不到兒童餐的資料"],
+				},
 			]);
 		});
 
@@ -399,14 +402,14 @@ describe("研究與審核迴圈", () => {
 				["審核員判定不通過，但沒有說明原因或修正意見"],
 			],
 		] satisfies [string, Script, string[]][])(
-			"%s時，改用失敗原因",
+			"%s時，失敗原因說明情況，不當成要問擁有者的問題",
 			async (_case, script, expected) => {
 				const { run } = runtime(script);
 
 				const result = await run({ limits: { maxRounds: 1 } });
 
-				expect(questionsOf(result)).toEqual([
-					{ itemId: "restaurants", questions: expected },
+				expect(stuckOf(result)).toEqual([
+					{ itemId: "restaurants", questions: [], problems: expected },
 				]);
 			},
 		);
@@ -417,23 +420,32 @@ describe("研究與審核迴圈", () => {
 			failing("restaurants"),
 		];
 		it.each([
-			["審核員沒有回傳", { review: { restaurants: [...earlierRounds, null] } }],
+			[
+				"審核員沒有回傳",
+				{ review: { restaurants: [...earlierRounds, null] } },
+				"審核員沒有回傳符合格式的審核結果",
+			],
 			[
 				"研究員沒有回傳",
 				{
 					research: { restaurants: [research, research, research, null] },
 					review: { restaurants: earlierRounds },
 				},
+				"研究員沒有回傳符合格式的研究結果",
 			],
-		] satisfies [string, Script][])(
-			"最後一輪%s時，仍保留之前各輪的 questionsForOwner",
-			async (_case, script) => {
+		] satisfies [string, Script, string][])(
+			"最後一輪%s時，仍保留之前各輪的 questionsForOwner，失敗原因是最後一輪的",
+			async (_case, script, expectedProblem) => {
 				const { run } = runtime(script);
 
 				const result = await run({ limits: { maxRounds: 4 } });
 
-				expect(questionsOf(result)).toEqual([
-					{ itemId: "restaurants", questions: ["較早的問題", "最近的問題"] },
+				expect(stuckOf(result)).toEqual([
+					{
+						itemId: "restaurants",
+						questions: ["較早的問題", "最近的問題"],
+						problems: [expectedProblem],
+					},
 				]);
 			},
 		);
@@ -458,7 +470,7 @@ describe("研究與審核迴圈", () => {
 
 			const result = await run({ limits: { maxRounds: 3 } });
 
-			expect(questionsOf(result)).toEqual([
+			expect(stuckOf(result)).toEqual([
 				{
 					itemId: "restaurants",
 					questions: [
@@ -466,6 +478,34 @@ describe("研究與審核迴圈", () => {
 						"可以接受排隊 30 分鐘嗎？",
 						"要訂位嗎？",
 					],
+					problems: ["補上營業時間的來源"],
+				},
+			]);
+		});
+
+		it("研究流程丟出非上限的例外時，項目卡住，失敗原因說明異常中止，沒有要問擁有者的問題", async () => {
+			const { run } = runtime({
+				research: {
+					restaurants: [
+						async () => {
+							throw new Error("網路中斷");
+						},
+					],
+				},
+			});
+
+			const result = await run();
+
+			expect(item(result, "restaurants")).toMatchObject({
+				status: "stuck",
+				questions: [],
+				problems: ["研究流程異常中止，請重新規劃這個項目"],
+			});
+			expect(stuckOf(result)).toEqual([
+				{
+					itemId: "restaurants",
+					questions: [],
+					problems: ["研究流程異常中止，請重新規劃這個項目"],
 				},
 			]);
 		});
