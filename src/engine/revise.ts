@@ -1,4 +1,5 @@
 import type { PlanAssumption } from "../contracts/assumption.js";
+import { duplicateMessage } from "../contracts/common.js";
 import type { ContractIssue } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type {
@@ -33,6 +34,16 @@ export function revisionIssues(
 		issues.push({ path: "revise.corrections", message: "至少要有一筆更正" });
 	}
 	const { assumptions } = revision.previous;
+	const seen = new Set<string>();
+	assumptions.forEach(({ id }, a) => {
+		if (seen.has(id)) {
+			issues.push({
+				path: `revise.previous.assumptions.${a}.id`,
+				message: duplicateMessage("假設")(id),
+			});
+		}
+		seen.add(id);
+	});
 	revision.corrections.forEach(({ assumptionId }, index) => {
 		const a = assumptions.findIndex(({ id }) => id === assumptionId);
 		if (a === -1) {
@@ -99,7 +110,7 @@ function correctionRules(
 		used.add(id);
 		return id;
 	};
-	// revisionIssues 已保證每筆更正都對得到一條有 affects 的假設
+	// revisionIssues 已保證假設編號不重複，且每筆更正恰好對到一條有 affects 的假設
 	return revision.corrections.flatMap(({ assumptionId, correction }) =>
 		revision.previous.assumptions
 			.filter(({ id }) => id === assumptionId)

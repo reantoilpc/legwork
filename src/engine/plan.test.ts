@@ -579,6 +579,17 @@ describe("擁有者修正假設", () => {
 			"revise.previous.assumptions.0.affects",
 		],
 		[
+			"上次結果的假設編號重複",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					assumptions: [...previous.assumptions, { ...hotelArea, affects: [] }],
+				},
+			},
+			"revise.previous.assumptions.2.id",
+		],
+		[
 			"上次結果沒有涵蓋全部項目",
 			{
 				...correctHotelArea,

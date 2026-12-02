@@ -40,8 +40,6 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
-export type { PlanAssumption };
-
 export type PlanResult =
 	| {
 			status: "ready";

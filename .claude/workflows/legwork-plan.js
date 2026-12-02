@@ -7114,6 +7114,16 @@ ${JSON.stringify(research)}`,
       issues.push({ path: "revise.corrections", message: "至少要有一筆更正" });
     }
     const { assumptions } = revision.previous;
+    const seen = /* @__PURE__ */ new Set();
+    assumptions.forEach(({ id }, a) => {
+      if (seen.has(id)) {
+        issues.push({
+          path: `revise.previous.assumptions.${a}.id`,
+          message: duplicateMessage("假設")(id)
+        });
+      }
+      seen.add(id);
+    });
     revision.corrections.forEach(({ assumptionId }, index) => {
       const a = assumptions.findIndex(({ id }) => id === assumptionId);
       if (a === -1) {
