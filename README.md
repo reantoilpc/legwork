@@ -83,8 +83,13 @@ npm run build:site -- fixtures/contracts/itinerary/valid/tokyo-family.json dist/
 
 `src/weather/` 更新行程資料每一天的 `weather` 欄位，資料來源是 Open-Meteo（免 key，限非商業用途）：
 
-- `updateWeather(itinerary, { now, source })`：以目的地時區（`trip.destination.timeZone`）計算今天；今天起 16 天內（含今天）寫入每日預報，之後的日子寫入最近 10 個已有歷史資料年份的同日平均（最高溫、最低溫、降雨量）。今天以前的日子保留原資料。
-- 回傳 `status`：`updated`、`trip-ended`（目的地今天已過結束日，原樣回傳）、`no-coordinates`（目的地沒有座標，無法查詢）；`problems` 列出沒能更新的原因，那些日子保留上一次的資料。更新後的資料不符合 itinerary 契約時整份不寫入。
+- `updateWeather(itinerary, { now, source })`：以目的地時區（`trip.destination.timeZone`）計算今天；今天起 16 天內（含今天）寫入每日預報，之後的日子寫入最近 10 個已有歷史資料年份的同日平均（最高溫、最低溫、降雨量）；只平均溫度有值的年份，`summary` 寫出實際用到的年數與年份範圍（例如「近 7 年（2018–2025）同日平均」），沒有任何年份有值的日子不寫入。今天以前的日子保留原資料。
+- 回傳 `status`：
+  - `updated`：至少一天已更新；部分日子沒更新時原因列在 `problems`。
+  - `failed`：沒有任何一天更新（例如預報與歷史來源都失敗），原樣回傳，原因列在 `problems`。排程以此判斷這次更新整個失敗。
+  - `trip-ended`：目的地今天已過結束日，原樣回傳。
+  - `no-coordinates`：目的地沒有座標，無法查詢。
+- `problems` 列出沒能更新的日子或來源與原因，那些日子保留上一次的資料。更新後的資料不符合 itinerary 契約時整份不寫入，狀態為 `failed`。
 - `createOpenMeteoSource({ fetch, now })`：以 Node 的 `fetch` 呼叫 forecast API 與 historical archive API。自動測試只用假時鐘與假來源，不連網路；每日排程另見 #33。
 
 ## 持續整合

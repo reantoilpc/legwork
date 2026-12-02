@@ -20,11 +20,12 @@ export interface UpdateWeatherResult {
 	/** 沒有任何更新時就是傳入的同一份資料。 */
 	itinerary: Itinerary;
 	/**
-	 * updated：已更新能更新的日子（個別失敗見 problems）；
+	 * updated：至少一天已更新（沒更新的日子見 problems）；
+	 * failed：沒有任何一天更新，全部保留上一次的資料（原因見 problems）；
 	 * trip-ended：目的地今天已過結束日，不再更新；
 	 * no-coordinates：目的地沒有座標，無法查詢。
 	 */
-	status: "updated" | "trip-ended" | "no-coordinates";
+	status: "updated" | "failed" | "trip-ended" | "no-coordinates";
 	/** 沒能更新的原因；這些日子保留上一次的資料。 */
 	problems: string[];
 }
@@ -85,7 +86,7 @@ export async function updateWeather(
 			problems,
 		)),
 	]);
-	if (updates.size === 0) return { itinerary, status: "updated", problems };
+	if (updates.size === 0) return { itinerary, status: "failed", problems };
 
 	const updated: Itinerary = {
 		...itinerary,
@@ -99,7 +100,7 @@ export async function updateWeather(
 		const paths = checked.issues.map((issue) => issue.path).join("、");
 		return {
 			itinerary,
-			status: "updated",
+			status: "failed",
 			problems: [...problems, `更新後的行程資料不合格，未寫入：${paths}`],
 		};
 	}
@@ -160,20 +161,24 @@ async function climateWeather(
 	if (!series) return result;
 	const byDate = new Map(series.days.map((day) => [day.date, day]));
 	for (const [date, samples] of samplesByDate) {
-		const observations = samples.map((sample) => byDate.get(sample));
+		// 只有最高、最低溫都有值的年份才算進平均，summary 的年數才會與溫度一致
+		const used = samples.flatMap((sample) => {
+			const day = byDate.get(sample);
+			return day?.tempHighC != null && day.tempLowC != null ? [day] : [];
+		});
 		const mean = (field: keyof Omit<DailyObservation, "date">) =>
-			average(observations.map((observation) => observation?.[field]));
+			average(used.map((observation) => observation[field]));
 		const tempHighC = mean("tempHighC");
 		const tempLowC = mean("tempLowC");
 		if (tempHighC === undefined || tempLowC === undefined) {
 			problems.push(`${date} 的歷年氣候缺少溫度`);
 			continue;
 		}
-		const newest = samples[0]?.slice(0, 4);
-		const oldest = samples.at(-1)?.slice(0, 4);
+		const newest = used[0]?.date.slice(0, 4);
+		const oldest = used.at(-1)?.date.slice(0, 4);
 		result.set(date, {
 			kind: "climate",
-			summary: `近 ${CLIMATE_YEARS} 年（${oldest}–${newest}）同日平均`,
+			summary: `近 ${used.length} 年（${oldest}–${newest}）同日平均`,
 			tempHighC,
 			tempLowC,
 			...optional("precipitationMm", mean("precipitationMm")),

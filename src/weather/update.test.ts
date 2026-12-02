@@ -162,7 +162,31 @@ describe("updateWeather", () => {
 
 			expect(result.itinerary.days[0]?.weather).toEqual(previous);
 			expect(result.itinerary.days[1]?.weather?.kind).toBe("climate");
+			expect(result.status).toBe("updated");
 			expect(result.problems).toEqual(["取得預報失敗：fetch failed"]);
+		});
+
+		it("預報與歷史來源都失敗、沒有任何一天更新時，回報 failed 並保留原資料", async () => {
+			const { source } = fakeSource({
+				forecast: async () => {
+					throw new Error("fetch failed");
+				},
+				history: async () => {
+					throw new Error("HTTP 500");
+				},
+			});
+			const itinerary = withPrevious(["2027-03-28", "2027-04-10"]);
+			const result = await updateWeather(itinerary, {
+				now: new Date("2027-03-20T06:00:00+09:00"),
+				source,
+			});
+
+			expect(result).toEqual({
+				itinerary,
+				status: "failed",
+				problems: ["取得預報失敗：fetch failed", "取得歷年氣候失敗：HTTP 500"],
+			});
+			expect(result.itinerary).toBe(itinerary);
 		});
 
 		it("歷史來源丟出例外時，氣候日子維持原資料並回報原因", async () => {
@@ -264,6 +288,7 @@ describe("updateWeather", () => {
 			});
 
 			expect(result.itinerary.days[0]?.weather).toEqual(previous);
+			expect(result.status).toBe("failed");
 			expect(result.problems).toEqual([
 				"更新後的行程資料不合格，未寫入：days.0.weather.source.url",
 			]);
@@ -341,6 +366,38 @@ describe("updateWeather", () => {
 		expect(queries[0]?.query).toMatchObject({
 			startDate: "2017-04-20",
 			endDate: "2026-04-20",
+		});
+	});
+
+	it("部分年份缺值時，summary 寫出實際平均的年數與年份範圍", async () => {
+		const missing = new Set(["2017", "2019", "2026"]);
+		const { source } = fakeSource({
+			history: async (query) =>
+				series(
+					query,
+					"https://archive-api.open-meteo.com/v1/archive?h=1",
+					(date) => {
+						const year = date.slice(0, 4);
+						return missing.has(year)
+							? { tempHighC: null, tempLowC: null, precipitationMm: null }
+							: {
+									tempHighC: Number(year) - 2000,
+									tempLowC: 5,
+									precipitationMm: 2,
+								};
+					},
+				),
+		});
+		const result = await updateWeather(trip(["2027-03-28"]), {
+			now: new Date("2026-12-02T06:00:00+09:00"),
+			source,
+		});
+
+		// 2018、2020–2025 共 7 年：(18+20+21+22+23+24+25)/7 ≈ 21.9
+		expect(result.itinerary.days[0]?.weather).toMatchObject({
+			summary: "近 7 年（2018–2025）同日平均",
+			tempHighC: 21.9,
+			tempLowC: 5,
 		});
 	});
 
