@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 import { WebLink } from "./common.js";
+
+// Workflow 驗證器只拿到 JSON Schema 的 pattern，並以 unicode 模式編譯（#13 探針）
+const { pattern } = z.toJSONSchema(WebLink, { target: "draft-07" }) as {
+	pattern: string;
+};
+const workflowPattern = new RegExp(pattern, "u");
 
 describe("WebLink", () => {
 	it.each([
@@ -7,7 +14,8 @@ describe("WebLink", () => {
 		"http://example.com",
 		"https://example.com:8080/a/b?lang=ja&x=1#top",
 		"https://例え.jp/パス",
-		"HTTPS://example.com",
+		"https://[2001:DB8::1]/",
+		"https://example.com/",
 		"https://[::1]:8080/",
 		"https://example.com/@user",
 		"https://example.com/wiki/Foo_(bar)",
@@ -19,6 +27,7 @@ describe("WebLink", () => {
 		"https://example.jp/ｶﾌｪ･ﾚｽﾄﾗﾝ",
 	])("接受 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(true);
+		expect(workflowPattern.test(link)).toBe(true);
 	});
 
 	it.each([
@@ -48,7 +57,21 @@ describe("WebLink", () => {
 		"https://a",
 		"https://example.com:99999",
 		"https://example.com:65536",
+		"HTTPS://example.com",
+		"https://example.com/path.",
+		"https://example.com/a,",
+		"https://example.com/?q=1;",
+		"https://example.com/a:",
+		"https://example.com/a!",
+		"https://example.com/a?",
 	])("拒絕 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(false);
+		expect(workflowPattern.test(link)).toBe(false);
+	});
+
+	it("schema 帶有寫給研究員的格式說明", () => {
+		expect(z.toJSONSchema(WebLink)).toMatchObject({
+			description: expect.stringContaining("百分比編碼"),
+		});
 	});
 });
