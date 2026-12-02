@@ -16,14 +16,21 @@ export const Amount = z.strictObject({
 // 含時區的 ISO 8601 時間，例如 2026-11-30T10:15:00+08:00
 export const Timestamp = z.iso.datetime({ offset: true });
 
-// 連結要能被家人直接點開查證。不用 z.url()：它靠 URL 物件解析，Workflow 執行環境沒有 URL（#13 實測）
-// http(s) 協定（不分大小寫）、由字母數字與連字號組成的主機名稱或 [IPv6]、選填的數字埠號、不含空白的路徑，且全文沒有非 ASCII 的標點
+// 研究員在 schema 驗證失敗時只看得到欄位說明，看不到 zod 的錯誤訊息，所以兩處用同一段話
+const WEB_LINK_RULE =
+	"小寫 http 或 https 開頭的完整網址；路徑中的非 ASCII 標點（如全形標點、〜、–）與結尾的 .,;:!? 要百分比編碼，網址後的文字與標點要分開";
+
+// 連結要能被家人直接點開查證。不用 z.url()：它靠 URL 物件解析，Workflow 執行環境沒有 URL（#13 實測）。
+// 只用 u 旗標：轉成 JSON Schema 的 pattern 時旗標會遺失，而 Workflow 驗證器固定以 unicode 模式編譯（#13 探針）
+// 小寫 http(s) 協定、至少兩段的網域名稱（每段字母數字開頭結尾，中間可有連字號；IPv4 也以此形式通過，不檢查數值範圍）或 [IPv6]、選填的 0–65535 埠號、
+// 選填的單一 / 或「以 / ? # 開頭、至少再接一個字元、不含空白、結尾不是 .,;:!?」的路徑，且全文沒有非 ASCII 的標點（中點 ・･· 除外）
 export const WebLink = z
 	.string()
 	.regex(
-		/^(?!.*(?!\p{ASCII})\p{P})https?:\/\/(?:[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?$/iu,
-		{ message: "要是 http 或 https 開頭的完整網址，網址後的全形標點要分開" },
-	);
+		/^(?!.*(?![\p{ASCII}・･·])\p{P})https?:\/\/(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)+|\[[0-9a-fA-F:.]+\])(?::(?:6553[0-5]|655[0-2]\d|65[0-4]\d{2}|6[0-4]\d{3}|[1-5]\d{4}|\d{1,4}))?(?:\/|[/?#]\S*[^\s.,;:!?])?$/u,
+		{ message: WEB_LINK_RULE },
+	)
+	.describe(WEB_LINK_RULE);
 
 export const Source = z.strictObject({
 	url: WebLink,
