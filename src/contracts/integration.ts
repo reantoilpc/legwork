@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Id, NonEmptyText } from "./common.js";
 import { Itinerary } from "./itinerary.js";
 import { ResearchItemRef } from "./requirements.js";

@@ -40,6 +40,11 @@ describe.each(contractKinds)("toWorkflowSchema(%s)", (kind) => {
 		expect(requiredOutsideProperties(schema)).toEqual([]);
 	});
 
+	// 實測（#13）：Workflow 的驗證器不認得 2020-12 的 $schema，agent 在派出前就被拒絕
+	it("不帶 $schema 宣告", () => {
+		expect(JSON.stringify(schema)).not.toContain('"$schema"');
+	});
+
 	it("是純 JSON，可以直接序列化後交給 Workflow", () => {
 		expect(JSON.parse(JSON.stringify(schema))).toEqual(schema);
 	});

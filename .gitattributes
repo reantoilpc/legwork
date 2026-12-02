@@ -1,0 +1,2 @@
+# 打包產物由一致性測試逐字比對，checkout 時不能被轉成 CRLF
+.claude/workflows/*.js text eol=lf

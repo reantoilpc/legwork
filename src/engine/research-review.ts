@@ -215,8 +215,7 @@ export class ResearchSession {
 					const research = researched.value;
 					last = { research, verdict: null };
 
-					const reviewed = validate(
-						"verdict",
+					const reviewed = validateVerdict(
 						await this.callAgent(reviewPrompt(item, requirements, research), {
 							label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 							phase: "Research",
@@ -245,6 +244,15 @@ export class ResearchSession {
 							verdict,
 						};
 					}
+					// 研究員查不出只有擁有者知道的事，再重查只是白花 agent
+					if (
+						unmet.length === 0 &&
+						verdict.fixes.length === 0 &&
+						verdict.questionsForOwner.length > 0
+					) {
+						runtime.log(`${item.title} 第 ${round} 輪只剩要問擁有者的問題`);
+						return stuck(round, ["只剩要問擁有者的問題，重查無法解決"]);
+					}
 					runtime.log(`${item.title} 第 ${round} 輪未通過`);
 					problems = reviewProblems(verdict, unmet);
 				}
@@ -252,14 +260,18 @@ export class ResearchSession {
 				if (!(error instanceof AgentLimitReached)) throw error;
 				return { itemId: item.id, status: "interrupted", lastAttempt: last };
 			}
-			return {
-				itemId: item.id,
-				status: "stuck",
-				rounds: limits.maxRounds,
-				lastAttempt: last,
-				questions: [...ownerQuestions],
-				problems,
-			};
+			return stuck(limits.maxRounds, problems);
+
+			function stuck(rounds: number, reasons: string[]): StuckItem {
+				return {
+					itemId: item.id,
+					status: "stuck",
+					rounds,
+					lastAttempt: last,
+					questions: [...ownerQuestions],
+					problems: reasons,
+				};
+			}
 		};
 
 		const outcomes = await runtime.parallel(
@@ -345,6 +357,25 @@ function unmetRequirements(
 			.map((check) => check.requirementId),
 	);
 	return requirements.filter((requirement) => !met.has(requirement.id));
+}
+
+/**
+ * 審核員自稱通過本來就不算數。實測（#13）審核員常判通過卻附上修正意見或問題，
+ * 契約只對通過另加一致性規則；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取，保留修正意見與問題。
+ */
+function validateVerdict(raw: unknown): ValidationResult<"verdict"> {
+	const result = validate("verdict", raw);
+	if (result.ok || !isClaimingPass(raw)) return result;
+	return validate("verdict", { ...raw, pass: false });
+}
+
+function isClaimingPass(raw: unknown): raw is { pass: true } {
+	return (
+		typeof raw === "object" &&
+		raw !== null &&
+		"pass" in raw &&
+		raw.pass === true
+	);
 }
 
 function reviewProblems(

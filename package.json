@@ -4,17 +4,19 @@
 	"private": true,
 	"type": "module",
 	"engines": {
-		"node": ">=22"
+		"node": ">=22.18"
 	},
 	"scripts": {
 		"test": "vitest run",
 		"lint": "biome check .",
 		"format": "biome check --write .",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"build:workflow": "node scripts/build-workflow.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.9",
 		"@types/node": "^22.20.7",
+		"esbuild": "^0.28.2",
 		"typescript": "^7.0.2",
 		"vitest": "^5.1.2"
 	},
