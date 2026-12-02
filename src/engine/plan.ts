@@ -37,12 +37,21 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
+/** 彙整給擁有者確認的假設。 */
+export interface PlanAssumption {
+	id: string;
+	text: string;
+	/** 擁有者修正這條假設時要重跑的研究項目，依 pack 項目順序。 */
+	affects: string[];
+}
+
 export type PlanResult =
 	| {
 			status: "ready";
 			agentsUsed: number;
 			itinerary: Itinerary;
 			items: PassedItem[];
+			assumptions: PlanAssumption[];
 	  }
 	/** 研究審核沒有全部通過，或統整後重查的項目卡住、撞到上限時，回這兩種，形狀與研究審核相同。 */
 	| Exclude<ResearchReviewResult, { status: "all-passed" }>
@@ -95,7 +104,7 @@ export async function runPlan(
 			continue;
 		}
 		lastIntegration = integrated.value;
-		const review = reviewIntegration(input, lastIntegration);
+		const review = reviewIntegration(input, items, lastIntegration);
 		if (review.unresolved.length === 0) {
 			runtime.log(`第 ${pass} 次統整完成`);
 			return {
@@ -103,6 +112,7 @@ export async function runPlan(
 				agentsUsed: session.agentsUsed,
 				itinerary: lastIntegration.itinerary,
 				items,
+				assumptions: review.assumptions,
 			};
 		}
 		unresolved = review.unresolved;
@@ -147,6 +157,7 @@ function resolvePlanLimits(given: Partial<PlanLimits> = {}): PlanLimits {
 
 interface IntegrationReview {
 	unresolved: UnresolvedProblem[];
+	assumptions: PlanAssumption[];
 	/** 可退回的項目與各自要修正的問題。 */
 	retries: Map<string, string[]>;
 }
@@ -154,8 +165,10 @@ interface IntegrationReview {
 /** 是否涵蓋全部需求由程式拿需求清單逐條比對，不看統整員有沒有列出缺漏。 */
 function reviewIntegration(
 	input: PlanInput,
+	items: PassedItem[],
 	result: IntegrationResult,
 ): IntegrationReview {
+	const attribution = attributeAssumptions(input, items, result);
 	const covered = new Set(result.coveredRequirementIds);
 	const uncovered = input.requirements.requirements.filter(
 		(requirement) => !covered.has(requirement.id),
@@ -168,6 +181,7 @@ function reviewIntegration(
 				problem: uncoveredProblem(requirement),
 			})),
 		),
+		...attribution.problems.map((problem) => ({ itemId: "*", problem })),
 	];
 
 	const known = new Set(input.pack.items.map((item) => item.id));
@@ -188,7 +202,75 @@ function reviewIntegration(
 			: requirement.appliesTo;
 		for (const itemId of owners) retry(itemId, uncoveredProblem(requirement));
 	}
-	return { unresolved, retries };
+	return { unresolved, assumptions: attribution.assumptions, retries };
+}
+
+/**
+ * 每條審核假設都要有歸屬：被統整員合併進行程的，affects 是來源項目；沒被合併的原文單獨列出，不丟掉。
+ * 歸屬有錯時無法判斷修正假設該重跑哪些項目，所以當成統整問題。
+ */
+function attributeAssumptions(
+	input: PlanInput,
+	items: PassedItem[],
+	result: IntegrationResult,
+): { assumptions: PlanAssumption[]; problems: string[] } {
+	const reviewed = new Map(
+		items.flatMap(({ itemId, assumptions }) =>
+			assumptions.map(({ id }) => [id, itemId] as const),
+		),
+	);
+	const merged = result.itinerary.assumptions ?? [];
+	const mergedIds = new Set(merged.map(({ id }) => id));
+	const problems: string[] = [];
+	for (const { assumptionId, from } of result.assumptionSources) {
+		if (!mergedIds.has(assumptionId)) {
+			problems.push(
+				`assumptionSources 引用了行程中沒有的假設「${assumptionId}」`,
+			);
+		}
+		for (const id of from) {
+			if (!reviewed.has(id)) {
+				problems.push(
+					`假設「${assumptionId}」的來源「${id}」不是任何審核假設的編號`,
+				);
+			}
+		}
+	}
+
+	const attributed = new Set<string>();
+	const fromMerged = merged.map(({ id, text }): PlanAssumption => {
+		const from = result.assumptionSources
+			.filter((source) => source.assumptionId === id)
+			.flatMap((source) => source.from)
+			.filter((reviewId) => reviewed.has(reviewId));
+		if (from.length === 0) {
+			problems.push(
+				`行程假設「${id}」沒有在 assumptionSources 列出來自哪些審核假設`,
+			);
+		}
+		for (const reviewId of from) attributed.add(reviewId);
+		const sourceItems = new Set(from.map((reviewId) => reviewed.get(reviewId)));
+		return {
+			id,
+			text,
+			affects: input.pack.items
+				.map((item) => item.id)
+				.filter((itemId) => sourceItems.has(itemId)),
+		};
+	});
+	const unattributed = items.flatMap(({ itemId, assumptions }) =>
+		assumptions
+			.filter(({ id }) => !attributed.has(id))
+			.map(({ id, text }): PlanAssumption => ({ id, text, affects: [itemId] })),
+	);
+	for (const { id } of unattributed) {
+		if (mergedIds.has(id)) {
+			problems.push(
+				`行程假設「${id}」與未歸屬的審核假設編號相同，請改用其他 id`,
+			);
+		}
+	}
+	return { assumptions: [...fromMerged, ...unattributed], problems };
 }
 
 function uncoveredProblem(requirement: Requirement): string {
@@ -217,6 +299,10 @@ function integrationPrompt(
 		.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`)
 		.join("\n");
 	const research = items.map(({ itemId, research }) => ({ itemId, research }));
+	const assumptionLines = items
+		.flatMap(({ assumptions }) => assumptions)
+		.map(({ id, text }) => `- [${id}] ${text}`)
+		.join("\n");
 	return [
 		"你是審核員二號，把各研究項目通過審核的研究結果統整成一份行程。",
 		`現在時間：${input.now}。`,
@@ -224,6 +310,13 @@ function integrationPrompt(
 		`預算：${input.requirements.budget.amount} ${input.requirements.budget.currency}（${input.requirements.budget.covers}）`,
 		`統整標準：\n${input.pack.integratorRubric}`,
 		`研究結果：\n${JSON.stringify(research)}`,
+		assumptionLines
+			? [
+					`審核員先照假設通過的事（方括號內是審核假設編號）：\n${assumptionLines}`,
+					"同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
+					"依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。",
+				].join("\n")
+			: "",
 		unresolved.length > 0
 			? `上次統整未解決的問題：\n${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}`
 			: "",

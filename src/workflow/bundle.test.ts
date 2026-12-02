@@ -94,7 +94,11 @@ function research(itemId: string): ResearchResult {
 	};
 }
 
-function verdict(itemId: string, pass: boolean): ReviewVerdict {
+function verdict(
+	itemId: string,
+	pass: boolean,
+	assumptions: string[] = [],
+): ReviewVerdict {
 	return {
 		pass,
 		checks: (applicable[itemId] ?? []).map((requirementId) => ({
@@ -104,7 +108,7 @@ function verdict(itemId: string, pass: boolean): ReviewVerdict {
 		})),
 		fixes: pass ? [] : ["補上兒童餐的來源"],
 		questionsForOwner: pass ? [] : ["可以接受沒有兒童餐嗎"],
-		assumptions: [],
+		assumptions,
 	};
 }
 
@@ -114,8 +118,11 @@ const schemaRoles = [
 	[JSON.stringify(toWorkflowSchema("integration")), "integrate"],
 ] as const;
 
-/** failing 裡的項目審核一律不通過；其餘照常通過。 */
-function fakeAgent(failing: string[] = []) {
+/** failing 裡的項目審核一律不通過；其餘照常通過，並附上 assumptions 裡該項目的假設。 */
+function fakeAgent(
+	failing: string[] = [],
+	assumptions: Record<string, string[]> = {},
+) {
 	const calls: string[] = [];
 	const phases = new Set<string | undefined>();
 	const agent = async (_prompt: string, options: AgentOptions) => {
@@ -129,7 +136,7 @@ function fakeAgent(failing: string[] = []) {
 		)?.id;
 		if (!role || !itemId) return null;
 		if (role === "research") return research(itemId);
-		return verdict(itemId, !failing.includes(itemId));
+		return verdict(itemId, !failing.includes(itemId), assumptions[itemId]);
 	};
 	return { agent, calls, phases };
 }
@@ -195,6 +202,23 @@ describe("以 Workflow 執行打包產物", () => {
 		});
 		const declared = parseMeta().phases.map((phase) => phase.title);
 		expect([...phases].sort()).toEqual([...declared].sort());
+	});
+
+	it("審核員附上假設時照樣通過，規劃結果列出假設與影響的項目", async () => {
+		const { agent } = fakeAgent([], { restaurants: ["飯店在東京站附近"] });
+
+		const result = await runWorkflow(agent, validArgs);
+
+		expect(result).toMatchObject({
+			status: "ready",
+			assumptions: [
+				{
+					id: "restaurants-a1",
+					text: "飯店在東京站附近",
+					affects: ["restaurants"],
+				},
+			],
+		});
 	});
 
 	it("有項目一直審核不通過時回傳需要擁有者回答的問題", async () => {

@@ -138,17 +138,18 @@ const schemaRoles: [string, Role][] = [
 interface Call {
 	role: Role;
 	itemId?: string;
+	prompt: string;
 }
 
 function fakeAgent(script: Script) {
 	const calls: Call[] = [];
-	const agent = async (_prompt: string, options: AgentOptions) => {
+	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
 		if (!role) throw new Error(`未預期的 schema：${options.label}`);
 		if (role === "integrate") {
 			const nth = calls.filter((call) => call.role === role).length;
-			calls.push({ role });
+			calls.push({ role, prompt });
 			const replies = script.integrate ?? [integration()];
 			return reply(replies[Math.min(nth, replies.length - 1)]);
 		}
@@ -159,7 +160,7 @@ function fakeAgent(script: Script) {
 		const nth = calls.filter(
 			(call) => call.role === role && call.itemId === itemId,
 		).length;
-		calls.push({ role, itemId });
+		calls.push({ role, itemId, prompt });
 		const replies =
 			script[role]?.[itemId] ??
 			(role === "research"
@@ -219,6 +220,162 @@ describe("統整", () => {
 		expect(count(calls, "integrate")).toBe(1);
 		expect(result.agentsUsed).toBe(7);
 	});
+});
+
+function assuming(itemId: string, assumptions: string[]): ReviewVerdict {
+	return { ...passing(itemId), assumptions };
+}
+
+const hotelArea = { id: "hotel-area", text: "飯店在東京站附近" };
+
+/** 行程中有一段依賴 hotel-area 假設。 */
+const itineraryWithHotelArea: Itinerary = {
+	...itinerary,
+	days: [
+		{
+			date: "2027-03-28",
+			timeline: [
+				{
+					id: "d1-hotel",
+					start: "12:30",
+					kind: "lodging",
+					title: "回飯店午睡",
+					provenance: {
+						status: "unconfirmed",
+						sources: [],
+						note: "飯店位置未定",
+						assumptionIds: ["hotel-area"],
+					},
+				},
+			],
+		},
+	],
+	assumptions: [hotelArea],
+};
+
+describe("假設", () => {
+	const reviews = {
+		attractions: [assuming("attractions", ["當天不下雨"])],
+		restaurants: [assuming("restaurants", ["飯店在東京車站一帶"])],
+		lodging: [assuming("lodging", ["住在東京站附近"])],
+	};
+
+	it("統整員合併同義假設時，規劃結果列出合併後的假設與它影響的項目，未歸屬的審核假設單獨列出", async () => {
+		const { run, calls } = runtime({
+			review: reviews,
+			integrate: [
+				integration({
+					itinerary: itineraryWithHotelArea,
+					assumptionSources: [
+						{
+							assumptionId: "hotel-area",
+							from: ["lodging-a1", "restaurants-a1"],
+						},
+					],
+				}),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.assumptions).toEqual([
+			{
+				id: "hotel-area",
+				text: "飯店在東京站附近",
+				affects: ["restaurants", "lodging"],
+			},
+			{ id: "attractions-a1", text: "當天不下雨", affects: ["attractions"] },
+		]);
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("[restaurants-a1] 飯店在東京車站一帶");
+		expect(prompt).toContain("[attractions-a1] 當天不下雨");
+	});
+
+	it("沒有任何假設時，規劃結果的假設為空", async () => {
+		const { run } = runtime();
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.assumptions).toEqual([]);
+	});
+
+	it.each<[string, Partial<IntegrationResult>, string]>([
+		[
+			"來源引用不存在的審核假設",
+			{
+				itinerary: itineraryWithHotelArea,
+				assumptionSources: [
+					{ assumptionId: "hotel-area", from: ["lodging-a9"] },
+				],
+			},
+			"lodging-a9",
+		],
+		[
+			"來源引用不存在的行程假設",
+			{
+				assumptionSources: [
+					{ assumptionId: "hotel-area", from: ["lodging-a1"] },
+				],
+			},
+			"hotel-area",
+		],
+		[
+			"行程假設沒有列出來源",
+			{ itinerary: itineraryWithHotelArea, assumptionSources: [] },
+			"hotel-area",
+		],
+		[
+			"行程假設的來源為空",
+			{
+				itinerary: itineraryWithHotelArea,
+				assumptionSources: [{ assumptionId: "hotel-area", from: [] }],
+			},
+			"hotel-area",
+		],
+		[
+			"行程假設 id 與未歸屬的審核假設編號相同",
+			{
+				itinerary: {
+					...itinerary,
+					assumptions: [{ id: "attractions-a1", text: "飯店在東京站附近" }],
+				},
+				assumptionSources: [
+					{
+						assumptionId: "attractions-a1",
+						from: ["lodging-a1", "restaurants-a1"],
+					},
+				],
+			},
+			"attractions-a1",
+		],
+	])(
+		"%s時視為統整問題，帶著問題進入下一次統整，不重查",
+		async (_case, broken, mentioned) => {
+			const { run, calls } = runtime({
+				review: reviews,
+				integrate: [
+					integration(broken),
+					integration({
+						itinerary: itineraryWithHotelArea,
+						assumptionSources: [
+							{
+								assumptionId: "hotel-area",
+								from: ["lodging-a1", "restaurants-a1"],
+							},
+						],
+					}),
+				],
+			});
+
+			expectStatus(await run(), "ready");
+
+			expect(count(calls, "integrate")).toBe(2);
+			expect(count(calls, "research")).toBe(3);
+			const second = calls.filter((call) => call.role === "integrate")[1];
+			expect(second?.prompt).toContain(`（*）`);
+			expect(second?.prompt).toContain(mentioned);
+		},
+	);
 });
 
 describe("研究與審核沒有全部通過", () => {
