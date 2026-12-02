@@ -1,0 +1,51 @@
+# 實測 1b：本機無人值守能否執行預存 Workflow
+
+- 票：#4（父 spec #1；「1b」是 spec 裡的實測編號）
+- 日期：2026-12-02
+- 環境：Claude Code 2.1.334、Claude Team 方案、Linux（WSL2，systemd 使用者服務可用）
+- 探針：沿用 #3 的 `.claude/workflows/legwork-probe.js`，另外加上打包好的 `legwork-plan.js`。兩支都複製到一個暫存 git repo，模擬使用者的私有資料 repo。
+
+## 結論
+
+1. **本機無人值守可以用名稱執行預存的 Workflow**，不會卡在權限確認。條件有兩個：
+   - repo 的 `.claude/settings.json` 預先寫好 allow 規則，例如 `Workflow(legwork-plan)`。
+   - **這個資料夾已經被信任過**。
+     符合這兩個條件時，沒有終端機（`setsid`、stdin 接 `/dev/null`）的 `claude -p` 能跑完；由 systemd 計時器觸發、執行環境幾乎是空的，也同樣能跑完（第 2、3 列）。
+2. **資料夾沒被信任時，repo 的 allow 規則會被整份忽略**。stderr 會出現 `Ignoring 2 permissions.allow entries from .claude/settings.json: this workspace has not been trusted`，接著 Workflow 被拒，錯誤是 `Review dynamic workflow before running`（第 1 列）。
+   - 補充：#3 的實測沒遇到這個問題，因為當時的 repo 早就被信任過，而且部分情境的規則是用 `--allowedTools` 傳入的。
+3. **信任的方式**：在該資料夾用互動模式開一次 Claude Code，在「Quick safety check」畫面選「Yes, I trust this folder」。畫面會列出 settings.json 預先放行的工具，例如 `Workflow(legwork-probe) and Workflow(legwork-plan)`。信任紀錄存在使用者家目錄的 `~/.claude.json`，以資料夾路徑為單位，不在 repo 裡。
+4. **規則限定名稱一樣有效**：只寫 `Workflow(some-other-name)` 時，`legwork-probe` 會被拒（第 5 列）。
+5. **真正的引擎也能用名稱執行**：用名稱呼叫 `legwork-plan` 並故意傳不合格的 args，引擎會在派出任何 agent 前列出所有問題，然後停下（第 4 列）。這代表打包產物在無人值守下確實有載入並執行，而且這次測試沒有用到任何 agent 額度。
+
+## 對後續票的建議
+
+- **setup（#44～#47）**：建立資料 repo 時，除了在 `.claude/settings.json` 寫入 `Workflow(legwork-plan)`，還要引導使用者在**本機的資料 repo 路徑**上用互動模式開一次 Claude Code 並選擇信任。沒有這一步，本機排程的出發前複查會被拒。
+  - 換電腦或把 repo clone 到新路徑時要重新信任，因為信任是以路徑為單位。
+  - 不建議由程式直接改 `~/.claude.json` 代替信任：那是使用者的全域設定，而且信任畫面會讓使用者看到預先放行的內容。
+- **出發前複查本機路線（#38）**：WSL 用 systemd 使用者計時器觸發 `claude -p` 可行。
+  - 指令要寫 `claude` 的絕對路徑，因為計時器的環境沒有使用者的 PATH。
+  - 指令要帶 `--permission-mode default`，不要依賴使用者平常的權限模式。
+  - 錯過時開機補跑（`Persistent=true`）與 Mac 的 launchd 這次沒有測，留給 #38。
+- **偵測失敗**：被拒時 `claude -p` 的 exit code 仍然是 0，錯誤只出現在回覆文字與 `--output-format json` 結果的 `permission_denials` 裡。排程腳本要檢查 `permission_denials` 是否為空，不能只看 exit code。
+
+## 實測明細
+
+| #   | 觸發方式                                                   | 資料夾信任 | allow 規則（repo settings.json）                    | 結果                                                                                 |
+| --- | ---------------------------------------------------------- | ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 1   | `setsid -w claude -p`，stdin 接 `/dev/null`                | 未信任     | `Workflow(legwork-probe)`、`Workflow(legwork-plan)` | ❌ 規則被忽略；`Review dynamic workflow before running`                              |
+| 2   | 同上                                                       | 已信任     | 同上                                                | ✅ 回傳 `LEGWORK_PROBE_OK` 與 args `unattended-B`；`permission_denials` 為空         |
+| 3   | `systemd-run --user --on-active=5s` 計時器觸發 `claude -p` | 已信任     | 同上                                                | ✅ 回傳 `LEGWORK_PROBE_OK` 與 args `unattended-C-systemd`；`permission_denials` 為空 |
+| 4   | 同第 2 列，用名稱執行 `legwork-plan` 並傳不合格的 args     | 已信任     | 同上                                                | ✅ Workflow 有執行，在派出 agent 前列出 9 個輸入問題後停下                           |
+| 5   | 同第 2 列                                                  | 已信任     | 只有 `Workflow(some-other-name)`                    | ❌ 被拒，錯誤同第 1 列                                                               |
+
+說明：
+
+- 每一列都是全新的 `claude -p` 工作階段，都帶 `--permission-mode default --output-format json`，都沒有用 `--allowedTools`。
+- 第 1 列之後，在 tmux 裡用互動模式開了一次 `claude --permission-mode default`，在信任畫面選擇信任，然後關閉。
+
+**證據位置**：在實測者本機，不放進公開 repo。每次執行的 `--output-format json` 結果，以及 `~/.claude/projects/<暫存 repo>/<session>.jsonl` 與 `subagents/workflows/<runId>/journal.jsonl`。
+
+## 尚未驗證
+
+- 錯過排程時開機補跑，以及 Mac launchd：留給 #38。
+- 雲端工作階段與雲端排程：#5。
