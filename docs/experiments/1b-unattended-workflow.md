@@ -28,6 +28,17 @@
   - 錯過時開機補跑（`Persistent=true`）與 Mac 的 launchd 這次沒有測，留給 #38。
 - **偵測失敗**：被拒時 `claude -p` 的 exit code 仍然是 0，錯誤只出現在回覆文字與 `--output-format json` 結果的 `permission_denials` 裡。排程腳本要檢查 `permission_denials` 是否為空，不能只看 exit code。
 
+## #14 沙箱實跑補充（同日）
+
+在本機暫存資料 repo 用 `claude -p --resume` 逐輪跑引擎 skill，又發現兩件事：
+
+- **研究員需要網路權限**：
+  - 只放行 `Workflow(legwork-plan)` 時，Workflow 派出的研究員一用 WebSearch、WebFetch 就被拒。研究員無法跳出權限確認，結果每個主張都沒有來源，審核 3 輪都不通過。
+  - 資料 repo 的 `permissions.allow` 要同時放行 `WebSearch` 與 `WebFetch`。setup 要預先寫好；引擎 skill 開始前也會檢查。
+- **`claude -p` 預設只等背景工作 10 分鐘**：
+  - Workflow 在工作階段中是背景工作。超過 10 分鐘，`claude -p` 會印出 `Background tasks still running 10m after the last turn ... stopping them` 並把它停掉。
+  - 實際上網研究的規劃很容易超過 10 分鐘，所以無人值守執行要設 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`。出發前複查的排程（#38）也一樣。
+
 ## 實測明細
 
 | #   | 觸發方式                                                   | 資料夾信任 | allow 規則（repo settings.json）                    | 結果                                                                                 |

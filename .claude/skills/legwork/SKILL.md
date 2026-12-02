@@ -7,10 +7,13 @@ description: Legwork 規劃引擎。擁有者在資料 repo 說「我要規劃�
 
 你在擁有者的**私有資料 repo** 裡工作。流程固定為：追問 → 需求清單 → 擁有者確認 → Workflow → 寫檔與 commit。研究、審核、統整只能交給 Workflow `legwork-plan`，你自己不做研究、不排行程。
 
+整個流程對擁有者說的話、需求清單的文字與 commit 訊息一律用繁體中文（臺灣）；地點名稱並列當地原名。
+
 ## 0. 開始前檢查
 
 - 確認目前目錄是 git repo，且有 `.claude/workflows/legwork-plan.js`。
 - 確認你有 Workflow 工具。
+- 確認 `.claude/settings.json` 的 `permissions.allow` 含 `WebSearch` 與 `WebFetch`。Workflow 裡的研究員無法跳出權限確認，沒放行就查不到任何來源，每一輪審核都會因缺來源而不通過。
 - 任一項不成立就照「Workflow 無法使用時」停止，不要先開始追問。
 
 ## 1. 分輪追問
@@ -25,10 +28,10 @@ description: Legwork 規劃引擎。擁有者在資料 repo 說「我要規劃�
 ### 個資
 
 - 小孩只記**年紀**。
-- 擁有者提供名字、護照號碼、身分證字號、生日、電話、email、地址、訂位代號等規劃用不到的個資時：
-  - 立刻提醒「這項資料規劃用不到，我不會記下來，也不會寫進 repo」。
-  - 不把它寫進任何檔案、需求清單、Workflow 的 args 或 commit 訊息；之後的回覆也不要複述。
-  - 需要的只是由它推得的資訊時（例如由生日推年紀），只保留推得的結果。
+- 擁有者提供名字、護照號碼、身分證字號、生日、電話、email、住家地址等規劃用不到的個資時：
+	- 立刻提醒「這項資料規劃用不到，我不會記下來，也不會寫進 repo」。
+	- 不把它寫進任何檔案、需求清單、Workflow 的 args 或 commit 訊息；之後的回覆也不要複述。
+	- 需要的只是由它推得的資訊時（例如由生日推年紀），只保留推得的結果。
 
 ## 2. 需求清單與確認
 
@@ -72,9 +75,10 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 
 | 狀況 | 告訴擁有者 |
 | --- | --- |
-| 沒有 Workflow 工具 | 需要支援 Workflow 的 Claude Code；Pro 方案要在設定中開啟 Dynamic workflows |
+| 沒有 Workflow 工具 | 需要支援 Workflow 的 Claude Code；Pro 方案要在 `/config` 開啟 Dynamic workflows |
 | `Workflow "legwork-plan" not found`，或沒有 `.claude/workflows/legwork-plan.js` | 資料 repo 要有 `.claude/workflows/legwork-plan.js`；剛加入的話要開新的工作階段才會載入 |
 | 被拒絕，或 `Review dynamic workflow before running` | 在資料 repo 的 `.claude/settings.json` 的 `permissions.allow` 加入 `Workflow(legwork-plan)`；互動模式也可以在審閱畫面選「don't ask again」 |
+| `.claude/settings.json` 沒放行 `WebSearch`、`WebFetch` | 在 `permissions.allow` 加入 `WebSearch` 與 `WebFetch`，改完要開新的工作階段 |
 | 其他錯誤 | 原樣轉述錯誤訊息 |
 
 ## 4. 依結果處理
@@ -83,9 +87,9 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 
 1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋。
 2. 寫入三個檔案（JSON，tab 縮排）：
-   - `requirements.json`：擁有者確認的需求清單。
-   - `itinerary.json`：結果的 `itinerary`。
-   - `plan-result.json`：Workflow 回傳的完整結果，之後修正假設時要用。
+	- `requirements.json`：擁有者確認的需求清單。
+	- `itinerary.json`：結果的 `itinerary`。
+	- `plan-result.json`：Workflow 回傳的完整結果，之後修正假設時要用。
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
 4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確。
 
