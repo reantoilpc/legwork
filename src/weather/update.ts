@@ -37,6 +37,16 @@ interface DateRange {
 
 type FetchRange = (range: DateRange) => Promise<DailySeries>;
 
+/** 一部分日子的更新結果；沒能更新的日子不在 updates 裡，原因列在 problems。 */
+interface PartialUpdate {
+	updates: Map<string, Weather>;
+	problems: string[];
+}
+
+type Fetched =
+	| { ok: true; series: DailySeries }
+	| { ok: false; problems: string[] };
+
 /**
  * 依目的地的今天決定每一天寫入預報（今天起 16 天內）或近 10 年同日的氣候平均。
  * 今天以前的日子已經過去，保留最後一次的資料。
@@ -72,20 +82,17 @@ export async function updateWeather(
 			});
 	const lastForecastDate = addDays(today, FORECAST_DAYS - 1);
 	const dates = itinerary.days.map((day) => day.date);
-	const problems: string[] = [];
-	const updates = new Map<string, Weather>([
-		...(await forecastWeather(
-			dates.filter((date) => date >= today && date <= lastForecastDate),
-			fetchFrom("forecast"),
-			problems,
-		)),
-		...(await climateWeather(
-			dates.filter((date) => date > lastForecastDate),
-			addDays(today, -ARCHIVE_DELAY_DAYS),
-			fetchFrom("history"),
-			problems,
-		)),
-	]);
+	const forecast = await forecastWeather(
+		dates.filter((date) => date >= today && date <= lastForecastDate),
+		fetchFrom("forecast"),
+	);
+	const climate = await climateWeather(
+		dates.filter((date) => date > lastForecastDate),
+		addDays(today, -ARCHIVE_DELAY_DAYS),
+		fetchFrom("history"),
+	);
+	const updates = new Map([...forecast.updates, ...climate.updates]);
+	const problems = [...forecast.problems, ...climate.problems];
 	if (updates.size === 0) return { itinerary, status: "failed", problems };
 
 	const updated: Itinerary = {
@@ -110,11 +117,12 @@ export async function updateWeather(
 async function forecastWeather(
 	dates: string[],
 	fetchForecast: FetchRange,
-	problems: string[],
-): Promise<Map<string, Weather>> {
-	const result = new Map<string, Weather>();
-	const series = await tryFetch(dates, fetchForecast, "預報", problems);
-	if (!series) return result;
+): Promise<PartialUpdate> {
+	const fetched = await tryFetch(dates, fetchForecast, "預報");
+	if (!fetched.ok) return { updates: new Map(), problems: fetched.problems };
+	const { series } = fetched;
+	const updates = new Map<string, Weather>();
+	const problems: string[] = [];
 	const byDate = new Map(series.days.map((day) => [day.date, day]));
 	for (const date of dates) {
 		const day = byDate.get(date);
@@ -122,7 +130,7 @@ async function forecastWeather(
 			problems.push(`${date} 的預報缺少溫度`);
 			continue;
 		}
-		result.set(date, {
+		updates.set(date, {
 			kind: "forecast",
 			tempHighC: day.tempHighC,
 			tempLowC: day.tempLowC,
@@ -134,16 +142,14 @@ async function forecastWeather(
 			source: series.source,
 		});
 	}
-	return result;
+	return { updates, problems };
 }
 
 async function climateWeather(
 	dates: string[],
 	latestAvailable: string,
 	fetchHistory: FetchRange,
-	problems: string[],
-): Promise<Map<string, Weather>> {
-	const result = new Map<string, Weather>();
+): Promise<PartialUpdate> {
 	const samplesByDate = new Map(
 		dates.map((date) => [
 			date,
@@ -152,13 +158,15 @@ async function climateWeather(
 			),
 		]),
 	);
-	const series = await tryFetch(
+	const fetched = await tryFetch(
 		[...samplesByDate.values()].flat(),
 		fetchHistory,
 		"歷年氣候",
-		problems,
 	);
-	if (!series) return result;
+	if (!fetched.ok) return { updates: new Map(), problems: fetched.problems };
+	const { series } = fetched;
+	const updates = new Map<string, Weather>();
+	const problems: string[] = [];
 	const byDate = new Map(series.days.map((day) => [day.date, day]));
 	for (const [date, samples] of samplesByDate) {
 		// 只有最高、最低溫都有值的年份才算進平均，summary 的年數才會與溫度一致
@@ -176,7 +184,7 @@ async function climateWeather(
 		}
 		const newest = used[0]?.date.slice(0, 4);
 		const oldest = used.at(-1)?.date.slice(0, 4);
-		result.set(date, {
+		updates.set(date, {
 			kind: "climate",
 			summary: `近 ${used.length} 年（${oldest}–${newest}）同日平均`,
 			tempHighC,
@@ -185,26 +193,25 @@ async function climateWeather(
 			source: series.source,
 		});
 	}
-	return result;
+	return { updates, problems };
 }
 
 async function tryFetch(
 	dates: string[],
 	fetchRange: FetchRange,
 	label: string,
-	problems: string[],
-): Promise<DailySeries | undefined> {
-	if (dates.length === 0) return undefined;
+): Promise<Fetched> {
+	if (dates.length === 0) return { ok: false, problems: [] };
 	const sorted = [...dates].sort();
 	try {
-		return await fetchRange({
+		const series = await fetchRange({
 			startDate: sorted[0] as string,
 			endDate: sorted.at(-1) as string,
 		});
+		return { ok: true, series };
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		problems.push(`取得${label}失敗：${reason}`);
-		return undefined;
+		return { ok: false, problems: [`取得${label}失敗：${reason}`] };
 	}
 }
 

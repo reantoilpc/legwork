@@ -19,12 +19,9 @@ export function addDays(date: string, days: number): string {
 
 /** 同一個月日換到另一年；2 月 29 日在平年改用 2 月 28 日。 */
 export function sameDayInYear(date: string, year: number): string {
-	const monthDay = date.slice(5);
-	const candidate = `${String(year).padStart(4, "0")}-${monthDay}`;
-	if (monthDay === "02-29" && !isLeapYear(year)) {
-		return `${String(year).padStart(4, "0")}-02-28`;
-	}
-	return candidate;
+	const monthDay =
+		date.endsWith("02-29") && !isLeapYear(year) ? "02-28" : date.slice(5);
+	return `${String(year).padStart(4, "0")}-${monthDay}`;
 }
 
 function isLeapYear(year: number): boolean {
