@@ -1,0 +1,225 @@
+import { validate } from "../contracts/index.js";
+import type { Itinerary } from "../contracts/itinerary.js";
+import { addDays, dateIn, sameDayInYear } from "./dates.js";
+import type { DailyObservation, DailySeries, WeatherSource } from "./source.js";
+
+type Weather = NonNullable<Itinerary["days"][number]["weather"]>;
+
+const CLIMATE_YEARS = 10;
+// Open-Meteo forecast_days 上限 16，含今天
+const FORECAST_DAYS = 16;
+// Open-Meteo 歷史資料（ERA5）落後約 5 天，多留兩天緩衝避免取到還沒有資料的日子
+const ARCHIVE_DELAY_DAYS = 7;
+
+export interface UpdateWeatherOptions {
+	now: Date;
+	source: WeatherSource;
+}
+
+export interface UpdateWeatherResult {
+	/** 沒有任何更新時就是傳入的同一份資料。 */
+	itinerary: Itinerary;
+	/**
+	 * updated：已更新能更新的日子（個別失敗見 problems）；
+	 * trip-ended：目的地今天已過結束日，不再更新；
+	 * no-coordinates：目的地沒有座標，無法查詢。
+	 */
+	status: "updated" | "trip-ended" | "no-coordinates";
+	/** 沒能更新的原因；這些日子保留上一次的資料。 */
+	problems: string[];
+}
+
+interface DateRange {
+	startDate: string;
+	endDate: string;
+}
+
+type FetchRange = (range: DateRange) => Promise<DailySeries>;
+
+/**
+ * 依目的地的今天決定每一天寫入預報（今天起 16 天內）或近 10 年同日的氣候平均。
+ * 今天以前的日子已經過去，保留最後一次的資料。
+ */
+export async function updateWeather(
+	itinerary: Itinerary,
+	{ now, source }: UpdateWeatherOptions,
+): Promise<UpdateWeatherResult> {
+	const { destination, endDate } = itinerary.trip;
+	const today = dateIn(destination.timeZone, now);
+	if (today > endDate) {
+		return { itinerary, status: "trip-ended", problems: [] };
+	}
+	const { coordinates } = destination;
+	if (!coordinates) {
+		return {
+			itinerary,
+			status: "no-coordinates",
+			problems: [
+				"目的地沒有座標（trip.destination.coordinates），無法查詢天氣",
+			],
+		};
+	}
+
+	const fetchFrom =
+		(kind: keyof WeatherSource): FetchRange =>
+		(range) =>
+			source[kind]({
+				latitude: coordinates.lat,
+				longitude: coordinates.lng,
+				timeZone: destination.timeZone,
+				...range,
+			});
+	const lastForecastDate = addDays(today, FORECAST_DAYS - 1);
+	const dates = itinerary.days.map((day) => day.date);
+	const problems: string[] = [];
+	const updates = new Map<string, Weather>([
+		...(await forecastWeather(
+			dates.filter((date) => date >= today && date <= lastForecastDate),
+			fetchFrom("forecast"),
+			problems,
+		)),
+		...(await climateWeather(
+			dates.filter((date) => date > lastForecastDate),
+			addDays(today, -ARCHIVE_DELAY_DAYS),
+			fetchFrom("history"),
+			problems,
+		)),
+	]);
+	if (updates.size === 0) return { itinerary, status: "updated", problems };
+
+	const updated: Itinerary = {
+		...itinerary,
+		days: itinerary.days.map((day) => {
+			const weather = updates.get(day.date);
+			return weather ? { ...day, weather } : day;
+		}),
+	};
+	const checked = validate("itinerary", updated);
+	if (!checked.ok) {
+		const paths = checked.issues.map((issue) => issue.path).join("、");
+		return {
+			itinerary,
+			status: "updated",
+			problems: [...problems, `更新後的行程資料不合格，未寫入：${paths}`],
+		};
+	}
+	return { itinerary: checked.value, status: "updated", problems };
+}
+
+async function forecastWeather(
+	dates: string[],
+	fetchForecast: FetchRange,
+	problems: string[],
+): Promise<Map<string, Weather>> {
+	const result = new Map<string, Weather>();
+	const series = await tryFetch(dates, fetchForecast, "預報", problems);
+	if (!series) return result;
+	const byDate = new Map(series.days.map((day) => [day.date, day]));
+	for (const date of dates) {
+		const day = byDate.get(date);
+		if (day?.tempHighC == null || day.tempLowC == null) {
+			problems.push(`${date} 的預報缺少溫度`);
+			continue;
+		}
+		result.set(date, {
+			kind: "forecast",
+			tempHighC: day.tempHighC,
+			tempLowC: day.tempLowC,
+			...optional("precipitationMm", day.precipitationMm),
+			...optional(
+				"precipitationProbabilityPct",
+				day.precipitationProbabilityPct,
+			),
+			source: series.source,
+		});
+	}
+	return result;
+}
+
+async function climateWeather(
+	dates: string[],
+	latestAvailable: string,
+	fetchHistory: FetchRange,
+	problems: string[],
+): Promise<Map<string, Weather>> {
+	const result = new Map<string, Weather>();
+	const samplesByDate = new Map(
+		dates.map((date) => [
+			date,
+			climateYears(date, latestAvailable).map((year) =>
+				sameDayInYear(date, year),
+			),
+		]),
+	);
+	const series = await tryFetch(
+		[...samplesByDate.values()].flat(),
+		fetchHistory,
+		"歷年氣候",
+		problems,
+	);
+	if (!series) return result;
+	const byDate = new Map(series.days.map((day) => [day.date, day]));
+	for (const [date, samples] of samplesByDate) {
+		const observations = samples.map((sample) => byDate.get(sample));
+		const mean = (field: keyof Omit<DailyObservation, "date">) =>
+			average(observations.map((observation) => observation?.[field]));
+		const tempHighC = mean("tempHighC");
+		const tempLowC = mean("tempLowC");
+		if (tempHighC === undefined || tempLowC === undefined) {
+			problems.push(`${date} 的歷年氣候缺少溫度`);
+			continue;
+		}
+		const newest = samples[0]?.slice(0, 4);
+		const oldest = samples.at(-1)?.slice(0, 4);
+		result.set(date, {
+			kind: "climate",
+			summary: `近 ${CLIMATE_YEARS} 年（${oldest}–${newest}）同日平均`,
+			tempHighC,
+			tempLowC,
+			...optional("precipitationMm", mean("precipitationMm")),
+			source: series.source,
+		});
+	}
+	return result;
+}
+
+async function tryFetch(
+	dates: string[],
+	fetchRange: FetchRange,
+	label: string,
+	problems: string[],
+): Promise<DailySeries | undefined> {
+	if (dates.length === 0) return undefined;
+	const sorted = [...dates].sort();
+	try {
+		return await fetchRange({
+			startDate: sorted[0] as string,
+			endDate: sorted.at(-1) as string,
+		});
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		problems.push(`取得${label}失敗：${reason}`);
+		return undefined;
+	}
+}
+
+/** 最近 10 個已有歷史資料的年份，由新到舊。 */
+function climateYears(date: string, latestAvailable: string): number[] {
+	let year = Number(latestAvailable.slice(0, 4));
+	if (sameDayInYear(date, year) > latestAvailable) year -= 1;
+	return Array.from({ length: CLIMATE_YEARS }, (_, i) => year - i);
+}
+
+function average(values: (number | null | undefined)[]): number | undefined {
+	const present = values.filter((v): v is number => typeof v === "number");
+	if (present.length === 0) return undefined;
+	const mean = present.reduce((sum, v) => sum + v, 0) / present.length;
+	return Math.round(mean * 10) / 10;
+}
+
+function optional<K extends string>(
+	key: K,
+	value: number | null | undefined,
+): Partial<Record<K, number>> {
+	return value == null ? {} : ({ [key]: value } as Record<K, number>);
+}
