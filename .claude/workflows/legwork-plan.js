@@ -6303,15 +6303,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   // src/contracts/common.ts
   var Id = string2().regex(/^[a-z0-9][a-z0-9-]*$/);
   var CurrencyCode = string2().regex(/^[A-Z]{3}$/);
-  var WEB_LINK_RULE = "小寫 http 或 https 開頭的完整網址；路徑中的全形標點要百分比編碼，網址後的文字與標點要分開";
   var NonEmptyText = string2().trim().min(1);
   var Amount = strictObject({
     amount: number2().nonnegative(),
     currency: CurrencyCode
   });
   var Timestamp = iso_exports.datetime({ offset: true });
+  var WEB_LINK_RULE = "小寫 http 或 https 開頭的完整網址；路徑中的非 ASCII 標點（如全形標點、〜、–）與結尾的 .,;:!? 要百分比編碼，網址後的文字與標點要分開";
   var WebLink = string2().regex(
-    new RegExp("^(?!.*(?![\\p{ASCII}・･·])\\p{P})https?:\\/\\/(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?)+|\\[[0-9a-fA-F:.]+\\])(?::(?:6553[0-5]|655[0-2]\\d|65[0-4]\\d{2}|6[0-4]\\d{3}|[1-5]\\d{4}|\\d{1,4}))?(?:[/?#](?:\\S*[^\\s.,;:!?])?)?$", "u"),
+    new RegExp("^(?!.*(?![\\p{ASCII}・･·])\\p{P})https?:\\/\\/(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?(?:\\.[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?)+|\\[[0-9a-fA-F:.]+\\])(?::(?:6553[0-5]|655[0-2]\\d|65[0-4]\\d{2}|6[0-4]\\d{3}|[1-5]\\d{4}|\\d{1,4}))?(?:\\/|[/?#]\\S*[^\\s.,;:!?])?$", "u"),
     { message: WEB_LINK_RULE }
   ).describe(WEB_LINK_RULE);
   var Source = strictObject({

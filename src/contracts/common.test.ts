@@ -64,13 +64,15 @@ describe("WebLink", () => {
 		"https://example.com/a:",
 		"https://example.com/a!",
 		"https://example.com/a?",
+		"https://example.com?",
+		"https://example.com#",
 	])("拒絕 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(false);
 		expect(workflowPattern.test(link)).toBe(false);
 	});
 
 	it("schema 帶有寫給研究員的格式說明", () => {
-		expect(z.toJSONSchema(WebLink)).toMatchObject({
+		expect(z.toJSONSchema(WebLink, { target: "draft-07" })).toMatchObject({
 			description: expect.stringContaining("百分比編碼"),
 		});
 	});
