@@ -24,6 +24,7 @@ npm ci
 | `npm run format`         | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
 | `npm run typecheck`      | 以 TypeScript（strict）做型別檢查             |
 | `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
+| `npm run build:site`     | 由行程資料建置靜態行程網站                    |
 
 Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
 
@@ -55,6 +56,28 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
+
+## 引擎 skill
+
+`.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
+
+- 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。
+
+## 行程網站
+
+由一份行程資料（`itinerary` 格式）建置靜態網頁，不需要 JavaScript 就能完整閱讀：
+
+```bash
+npm run build:site -- <行程資料.json> <輸出目錄>
+# 例如
+npm run build:site -- fixtures/contracts/itinerary/valid/tokyo-family.json dist/site
+```
+
+- 目前只產生首頁 `index.html`，逐日列出每個時間軸項目。
+- 行程資料不合格時以結束碼 1 失敗，列出每個欄位路徑與原因，且不寫入任何檔案；缺少參數時以結束碼 2 印出用法。
+- 程式在 `src/site/`：`render.ts` 的 `renderSite` 決定網站有哪些頁面，新增每日頁、實用資訊頁時在這裡加；組 HTML 一律用 `html.ts` 的 `html` 樣板標籤，插入的文字會自動跳脫。
+- 建置指令會先用 esbuild 在記憶體中打包 `src/site/build.ts` 再執行，因為 Node 的型別剝除無法把 `./x.js` 的 import 對應到 `.ts` 原始檔。
 
 ## 天氣更新
 
