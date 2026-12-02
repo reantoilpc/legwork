@@ -24,6 +24,7 @@ npm ci
 | `npm run format`         | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
 | `npm run typecheck`      | 以 TypeScript（strict）做型別檢查             |
 | `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
+| `npm run build:site`     | 由行程資料建置靜態行程網站                    |
 
 Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
 
@@ -55,6 +56,21 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
+
+## 行程網站
+
+由一份行程資料（`itinerary` 格式）建置靜態網頁，不需要 JavaScript 就能完整閱讀：
+
+```bash
+npm run build:site -- <行程資料.json> <輸出目錄>
+# 例如
+npm run build:site -- fixtures/contracts/itinerary/valid/tokyo-family.json dist/site
+```
+
+- 目前只產生首頁 `index.html`，逐日列出每個時間軸項目。
+- 行程資料不合格時以結束碼 1 失敗，列出每個欄位路徑與原因，且不寫入任何檔案；缺少參數時以結束碼 2 印出用法。
+- 程式在 `src/site/`：`render.ts` 的 `renderSite` 決定網站有哪些頁面，新增每日頁、實用資訊頁時在這裡加；組 HTML 一律用 `html.ts` 的 `html` 樣板標籤，插入的文字會自動跳脫。
+- 建置指令會先用 esbuild 在記憶體中打包 `src/site/build.ts` 再執行，因為 Node 的型別剝除無法把 `./x.js` 的 import 對應到 `.ts` 原始檔。
 
 ## 持續整合
 
