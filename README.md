@@ -51,6 +51,8 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 
 - 入口是 `src/workflow/entry.ts`，打包設定在 `src/workflow/build.ts`（esbuild）。
 - `args` 要有 `requirements`、`pack`、含時區的 `now`，`limits` 選填；不合格時會列出問題並在派出 agent 前停下。
+- 選填 `revise` 用來更正上次結果的假設：`previous` 放上次 ready 結果的 `items` 與 `assumptions`，`corrections` 列出 `{ assumptionId, correction }`；只重跑被更正假設影響的項目，再重新統整。
+- ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
 

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Assumption } from "./assumption.js";
 import {
 	Amount,
 	duplicateMessage,
@@ -94,9 +95,6 @@ const Provenance = z
 			});
 		}
 	});
-
-/** 審核員先照假設通過、待擁有者確認的事。 */
-const Assumption = z.strictObject({ id: Id, text: NonEmptyText });
 
 const PracticalInfo = z.strictObject({
 	id: Id,

@@ -1,3 +1,4 @@
+import type { PlanAssumption } from "../contracts/assumption.js";
 import { toWorkflowSchema, validate } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { Itinerary } from "../contracts/itinerary.js";
@@ -39,13 +40,7 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
-/** 彙整給擁有者確認的假設。 */
-export interface PlanAssumption {
-	id: string;
-	text: string;
-	/** 擁有者修正這條假設時要重跑的研究項目，依 pack 項目順序。 */
-	affects: string[];
-}
+export type { PlanAssumption };
 
 export type PlanResult =
 	| {
@@ -78,8 +73,10 @@ export async function runPlan(
 	const revision =
 		input.revise && planRevision(input.pack, input.requirements, input.revise);
 	// 更正需求要進到需求清單，重跑的審核與之後的統整涵蓋檢查才會看到
-	if (revision) input = { ...input, requirements: revision.requirements };
-	const session = new ResearchSession(runtime, input, limits);
+	const correctedInput = revision
+		? { ...input, requirements: revision.requirements }
+		: input;
+	const session = new ResearchSession(runtime, correctedInput, limits);
 	const researched = session.summarize(
 		revision
 			? revision.merge(await session.research(revision.targets))
@@ -94,7 +91,7 @@ export async function runPlan(
 		let output: unknown;
 		try {
 			output = await session.callAgent(
-				integrationPrompt(input, items, unresolved),
+				integrationPrompt(correctedInput, items, unresolved),
 				{
 					label: `統整：第 ${pass} 次`,
 					phase: "Integrate",
@@ -113,7 +110,7 @@ export async function runPlan(
 			continue;
 		}
 		lastIntegration = integrated.value;
-		const review = reviewIntegration(input, items, lastIntegration);
+		const review = reviewIntegration(correctedInput, items, lastIntegration);
 		if (review.unresolved.length === 0) {
 			runtime.log(`第 ${pass} 次統整完成`);
 			return {
@@ -133,7 +130,7 @@ export async function runPlan(
 			`第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`,
 		);
 		const rerun = await session.research(
-			retryTargets(input, items, review.retries),
+			retryTargets(correctedInput, items, review.retries),
 		);
 		const merged = items.map(
 			(passed): ItemOutcome =>

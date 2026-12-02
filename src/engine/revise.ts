@@ -1,10 +1,10 @@
+import type { PlanAssumption } from "../contracts/assumption.js";
 import type { ContractIssue } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
-import type { PlanAssumption } from "./plan.js";
 import type {
 	ItemOutcome,
 	PassedItem,
@@ -32,14 +32,18 @@ export function revisionIssues(
 	if (revision.corrections.length === 0) {
 		issues.push({ path: "revise.corrections", message: "至少要有一筆更正" });
 	}
-	const assumptionIds = new Set(
-		revision.previous.assumptions.map(({ id }) => id),
-	);
+	const { assumptions } = revision.previous;
 	revision.corrections.forEach(({ assumptionId }, index) => {
-		if (!assumptionIds.has(assumptionId)) {
+		const a = assumptions.findIndex(({ id }) => id === assumptionId);
+		if (a === -1) {
 			issues.push({
 				path: `revise.corrections.${index}.assumptionId`,
 				message: `上次結果沒有假設「${assumptionId}」`,
+			});
+		} else if (assumptions[a]?.affects.length === 0) {
+			issues.push({
+				path: `revise.previous.assumptions.${a}.affects`,
+				message: `被更正的假設「${assumptionId}」沒有影響任何研究項目，無法重跑`,
 			});
 		}
 	});
@@ -95,21 +99,19 @@ function correctionRules(
 		used.add(id);
 		return id;
 	};
-	return revision.corrections.map(({ assumptionId, correction }) => {
-		const assumption = revision.previous.assumptions.find(
-			({ id }) => id === assumptionId,
-		);
-		const original = assumption?.text ?? assumptionId;
-		const affects = assumption?.affects ?? [];
-		return {
-			requirement: {
-				id: freshId(),
-				text: `擁有者已確認：先前假設「${original}」不正確，實際是：${correction}`,
-				appliesTo: affects.length > 0 ? affects : ["*"],
-			},
-			problem: `擁有者更正了假設「${original}」：${correction}`,
-		};
-	});
+	// revisionIssues 已保證每筆更正都對得到一條有 affects 的假設
+	return revision.corrections.flatMap(({ assumptionId, correction }) =>
+		revision.previous.assumptions
+			.filter(({ id }) => id === assumptionId)
+			.map(({ text, affects }) => ({
+				requirement: {
+					id: freshId(),
+					text: `擁有者已確認：先前假設「${text}」不正確，實際是：${correction}`,
+					appliesTo: affects,
+				},
+				problem: `擁有者更正了假設「${text}」：${correction}`,
+			})),
+	);
 }
 
 export interface RevisionPlan {

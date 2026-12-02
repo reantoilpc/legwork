@@ -6352,6 +6352,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
   }
 
+  // src/contracts/assumption.ts
+  var Assumption = strictObject({ id: Id, text: NonEmptyText });
+  var PlanAssumption = Assumption.extend({
+    /** 擁有者修正這條假設時要重跑的研究項目，依 pack 項目順序。 */
+    affects: array(Id)
+  });
+
   // src/contracts/itinerary.ts
   var IsoDate = iso_exports.date();
   var ClockTime = iso_exports.time({ precision: -1 });
@@ -6416,7 +6423,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       });
     }
   });
-  var Assumption = strictObject({ id: Id, text: NonEmptyText });
   var PracticalInfo = strictObject({
     id: Id,
     category: _enum([
@@ -7107,14 +7113,18 @@ ${JSON.stringify(research)}`,
     if (revision.corrections.length === 0) {
       issues.push({ path: "revise.corrections", message: "至少要有一筆更正" });
     }
-    const assumptionIds = new Set(
-      revision.previous.assumptions.map(({ id }) => id)
-    );
+    const { assumptions } = revision.previous;
     revision.corrections.forEach(({ assumptionId }, index) => {
-      if (!assumptionIds.has(assumptionId)) {
+      const a = assumptions.findIndex(({ id }) => id === assumptionId);
+      if (a === -1) {
         issues.push({
           path: `revise.corrections.${index}.assumptionId`,
           message: `上次結果沒有假設「${assumptionId}」`
+        });
+      } else if (assumptions[a]?.affects.length === 0) {
+        issues.push({
+          path: `revise.previous.assumptions.${a}.affects`,
+          message: `被更正的假設「${assumptionId}」沒有影響任何研究項目，無法重跑`
         });
       }
     });
@@ -7156,21 +7166,16 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       used.add(id);
       return id;
     };
-    return revision.corrections.map(({ assumptionId, correction }) => {
-      const assumption = revision.previous.assumptions.find(
-        ({ id }) => id === assumptionId
-      );
-      const original = assumption?.text ?? assumptionId;
-      const affects = assumption?.affects ?? [];
-      return {
+    return revision.corrections.flatMap(
+      ({ assumptionId, correction }) => revision.previous.assumptions.filter(({ id }) => id === assumptionId).map(({ text, affects }) => ({
         requirement: {
           id: freshId(),
-          text: `擁有者已確認：先前假設「${original}」不正確，實際是：${correction}`,
-          appliesTo: affects.length > 0 ? affects : ["*"]
+          text: `擁有者已確認：先前假設「${text}」不正確，實際是：${correction}`,
+          appliesTo: affects
         },
-        problem: `擁有者更正了假設「${original}」：${correction}`
-      };
-    });
+        problem: `擁有者更正了假設「${text}」：${correction}`
+      }))
+    );
   }
   function planRevision(pack, requirements, revision) {
     const rules = correctionRules(requirements, revision);
@@ -7208,8 +7213,8 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     const limits = resolvePlanLimits(input.limits);
     if (input.revise) assertValidRevision(input.pack, input.revise);
     const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
-    if (revision) input = { ...input, requirements: revision.requirements };
-    const session = new ResearchSession(runtime, input, limits);
+    const correctedInput = revision ? { ...input, requirements: revision.requirements } : input;
+    const session = new ResearchSession(runtime, correctedInput, limits);
     const researched = session.summarize(
       revision ? revision.merge(await session.research(revision.targets)) : await session.research(session.allItems())
     );
@@ -7221,7 +7226,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       let output;
       try {
         output = await session.callAgent(
-          integrationPrompt(input, items, unresolved),
+          integrationPrompt(correctedInput, items, unresolved),
           {
             label: `統整：第 ${pass} 次`,
             phase: "Integrate",
@@ -7240,7 +7245,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         continue;
       }
       lastIntegration = integrated.value;
-      const review = reviewIntegration(input, items, lastIntegration);
+      const review = reviewIntegration(correctedInput, items, lastIntegration);
       if (review.unresolved.length === 0) {
         runtime.log(`第 ${pass} 次統整完成`);
         return {
@@ -7258,7 +7263,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         `第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`
       );
       const rerun = await session.research(
-        retryTargets(input, items, review.retries)
+        retryTargets(correctedInput, items, review.retries)
       );
       const merged = items.map(
         (passed) => rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed
@@ -7441,15 +7446,16 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
           rounds: number2().int().positive(),
           research: unknown(),
           verdict: unknown(),
-          assumptions: array(strictObject({ id: Id, text: NonEmptyText }))
+          assumptions: array(Assumption)
         })
       ),
-      assumptions: array(
-        strictObject({ id: Id, text: NonEmptyText, affects: array(Id) })
-      )
+      assumptions: array(PlanAssumption)
     }),
     corrections: array(
-      strictObject({ assumptionId: Id, correction: NonEmptyText })
+      strictObject({
+        assumptionId: Id,
+        correction: NonEmptyText
+      })
     )
   });
   function parseArgs(args) {

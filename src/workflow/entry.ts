@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Assumption, PlanAssumption } from "../contracts/assumption.js";
 import { Id, NonEmptyText, Timestamp } from "../contracts/common.js";
 import { type ContractIssue, validate } from "../contracts/index.js";
 import {
@@ -7,8 +8,12 @@ import {
 	type PlanResult,
 	runPlan,
 } from "../engine/plan.js";
-import type { AgentOptions } from "../engine/research-review.js";
-import { type Revision, revisionIssues } from "../engine/revise.js";
+import type { AgentOptions, PassedItem } from "../engine/research-review.js";
+import {
+	type AssumptionCorrection,
+	type Revision,
+	revisionIssues,
+} from "../engine/revise.js";
 
 /** Workflow 腳本可用的全域函式中，引擎用得到的部分。 */
 export interface WorkflowGlobals {
@@ -57,15 +62,16 @@ const RevisionShape = z.strictObject({
 				rounds: z.number().int().positive(),
 				research: z.unknown(),
 				verdict: z.unknown(),
-				assumptions: z.array(z.strictObject({ id: Id, text: NonEmptyText })),
-			}),
+				assumptions: z.array(Assumption),
+			} satisfies Record<keyof PassedItem, z.ZodType>),
 		),
-		assumptions: z.array(
-			z.strictObject({ id: Id, text: NonEmptyText, affects: z.array(Id) }),
-		),
+		assumptions: z.array(PlanAssumption),
 	}),
 	corrections: z.array(
-		z.strictObject({ assumptionId: Id, correction: NonEmptyText }),
+		z.strictObject({
+			assumptionId: Id,
+			correction: NonEmptyText,
+		} satisfies Record<keyof AssumptionCorrection, z.ZodType>),
 	),
 });
 

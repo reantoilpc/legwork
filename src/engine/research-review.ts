@@ -1,3 +1,4 @@
+import type { Assumption } from "../contracts/assumption.js";
 import {
 	toWorkflowSchema,
 	type ValidationResult,
@@ -46,10 +47,7 @@ export interface ResearchReviewInput {
 type ResearchItem = PackDefinition["items"][number];
 
 /** 審核員提出的假設；id 為 `${itemId}-a${n}`，n 從 1 起，依審核結果中的順序。 */
-export interface ReviewAssumption {
-	id: string;
-	text: string;
-}
+export type ReviewAssumption = Assumption;
 
 export interface PassedItem {
 	itemId: string;

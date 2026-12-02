@@ -568,6 +568,17 @@ describe("擁有者修正假設", () => {
 			"revise.previous.assumptions.0.affects.0",
 		],
 		[
+			"被更正的假設沒有影響任何項目",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					assumptions: [{ ...hotelArea, affects: [] }],
+				},
+			},
+			"revise.previous.assumptions.0.affects",
+		],
+		[
 			"上次結果沒有涵蓋全部項目",
 			{
 				...correctHotelArea,
