@@ -5,6 +5,7 @@
 		"pass": true,
 		"checks": [],
 		"fixes": [],
-		"questionsForOwner": []
+		"questionsForOwner": [],
+		"assumptions": []
 	}
 }

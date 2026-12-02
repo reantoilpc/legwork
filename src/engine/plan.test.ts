@@ -82,6 +82,7 @@ function integration(
 		itinerary,
 		coveredRequirementIds: allRequirementIds,
 		gaps: [],
+		assumptionSources: [],
 		...extra,
 	};
 }
@@ -100,6 +101,7 @@ function passing(itemId: string): ReviewVerdict {
 		})),
 		fixes: [],
 		questionsForOwner: [],
+		assumptions: [],
 	};
 }
 
@@ -113,6 +115,7 @@ function failing(itemId: string): ReviewVerdict {
 		})),
 		fixes: ["補上營業時間的來源"],
 		questionsForOwner: ["可以接受步行 20 分鐘嗎"],
+		assumptions: [],
 	};
 }
 

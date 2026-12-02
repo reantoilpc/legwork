@@ -32,5 +32,6 @@
 		]
 	},
 	"coveredRequirementIds": ["kid-nap", "max-two-sights"],
-	"gaps": []
+	"gaps": [],
+	"assumptionSources": []
 }

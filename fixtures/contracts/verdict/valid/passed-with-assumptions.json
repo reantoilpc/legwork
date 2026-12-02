@@ -1,0 +1,13 @@
+{
+	"pass": true,
+	"checks": [
+		{
+			"requirementId": "kid-nap",
+			"met": true,
+			"evidence": "每天 12:30 前離開景點，13:00 前可回到飯店"
+		}
+	],
+	"fixes": [],
+	"questionsForOwner": [],
+	"assumptions": ["假設飯店在東京站附近", "13:00 前到飯店即可"]
+}

@@ -66,6 +66,7 @@ const integration: IntegrationResult = {
 	},
 	coveredRequirementIds: ["kid-nap", "kid-menu"],
 	gaps: [],
+	assumptionSources: [],
 };
 
 const validArgs = {
@@ -103,6 +104,7 @@ function verdict(itemId: string, pass: boolean): ReviewVerdict {
 		})),
 		fixes: pass ? [] : ["補上兒童餐的來源"],
 		questionsForOwner: pass ? [] : ["可以接受沒有兒童餐嗎"],
+		assumptions: [],
 	};
 }
 

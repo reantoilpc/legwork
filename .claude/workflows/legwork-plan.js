@@ -31,7 +31,7 @@ var Legwork = (() => {
     main: () => main
   });
 
-  // node_modules/zod/v4/core/util.js
+  // ../../../node_modules/zod/v4/core/util.js
   var util_exports = {};
   __export(util_exports, {
     BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -889,7 +889,7 @@ var Legwork = (() => {
     return fn;
   }
 
-  // node_modules/zod/v4/core/core.js
+  // ../../../node_modules/zod/v4/core/core.js
   var _a;
   var _zodDesc = { value: void 0, enumerable: false };
   var _E = "captureStackTrace" in Error ? Error : null;
@@ -1007,7 +1007,7 @@ var Legwork = (() => {
     return globalConfig;
   }
 
-  // node_modules/zod/v4/core/errors.js
+  // ../../../node_modules/zod/v4/core/errors.js
   function _getMessage() {
     const internals = this._zod;
     internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -1122,7 +1122,7 @@ var Legwork = (() => {
     return fieldErrors;
   }
 
-  // node_modules/zod/v4/core/parse.js
+  // ../../../node_modules/zod/v4/core/parse.js
   function finalizeParams(callee, params) {
     return { callee: params?.callee ?? callee, Err: params?.Err };
   }
@@ -1270,7 +1270,7 @@ var Legwork = (() => {
     return _safeParseAsync(_Err)(schema, value, _ctx);
   };
 
-  // node_modules/zod/v4/core/regexes.js
+  // ../../../node_modules/zod/v4/core/regexes.js
   var cuid = /^[cC][0-9a-z]{6,}$/;
   var cuid2 = /^[0-9a-z]+$/;
   var ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -1328,7 +1328,7 @@ var Legwork = (() => {
   var lowercase = /^[^A-Z]*$/;
   var uppercase = /^[^a-z]*$/;
 
-  // node_modules/zod/v4/core/checks.js
+  // ../../../node_modules/zod/v4/core/checks.js
   var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
     var _a3;
     inst._zod ?? (inst._zod = {});
@@ -1648,7 +1648,7 @@ var Legwork = (() => {
     };
   });
 
-  // node_modules/zod/v4/core/doc.js
+  // ../../../node_modules/zod/v4/core/doc.js
   var Doc = class {
     constructor(args = [], closed = {}) {
       this.content = [];
@@ -1689,14 +1689,14 @@ ${content.join("\n")}
     }
   };
 
-  // node_modules/zod/v4/core/versions.js
+  // ../../../node_modules/zod/v4/core/versions.js
   var version = {
     major: 4,
     minor: 6,
     patch: 7
   };
 
-  // node_modules/zod/v4/core/schemas.js
+  // ../../../node_modules/zod/v4/core/schemas.js
   var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
     var _a3;
     inst ?? (inst = {});
@@ -3105,7 +3105,7 @@ ${content.join("\n")}
     }
   }
 
-  // node_modules/zod/v4/core/memoizer.js
+  // ../../../node_modules/zod/v4/core/memoizer.js
   var $ZodCyclicError = class extends Error {
     constructor() {
       super(`Cannot parse a reference cycle that closes through a transform`);
@@ -3379,7 +3379,7 @@ ${content.join("\n")}
     return backEdges !== void 0 && isRef(value) && backEdges.has(value);
   }
 
-  // node_modules/zod/v4/locales/en.js
+  // ../../../node_modules/zod/v4/locales/en.js
   var error = () => {
     const Sizable = {
       string: { unit: "characters", verb: "to have" },
@@ -3504,7 +3504,7 @@ ${content.join("\n")}
     };
   }
 
-  // node_modules/zod/v4/core/registries.js
+  // ../../../node_modules/zod/v4/core/registries.js
   var _a2;
   var $ZodRegistry = class {
     constructor() {
@@ -3552,7 +3552,7 @@ ${content.join("\n")}
   (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
   var globalRegistry = globalThis.__zod_globalRegistry;
 
-  // node_modules/zod/v4/core/api.js
+  // ../../../node_modules/zod/v4/core/api.js
   function snapshotChecks(def) {
     if (def.checks)
       def.checks = [...def.checks];
@@ -4060,7 +4060,7 @@ ${content.join("\n")}
     return ch;
   }
 
-  // node_modules/zod/v4/core/to-json-schema.js
+  // ../../../node_modules/zod/v4/core/to-json-schema.js
   function assignProps(target, ...sources) {
     for (const source of sources) {
       for (const key of Reflect.ownKeys(source)) {
@@ -4590,7 +4590,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return finalize(ctx, schema);
   };
 
-  // node_modules/zod/v4/core/json-schema-processors.js
+  // ../../../node_modules/zod/v4/core/json-schema-processors.js
   var narrowMin = (agg, key, value) => {
     if (agg[key] === void 0 || value > agg[key])
       agg[key] = value;
@@ -5338,7 +5338,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return finalize(ctx, input);
   }
 
-  // node_modules/zod/v4/classic/errors.js
+  // ../../../node_modules/zod/v4/classic/errors.js
   var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
   function _lazyMethod(proto, key, make) {
     Object.defineProperty(proto, key, {
@@ -5383,7 +5383,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     Parent: Error
   });
 
-  // node_modules/zod/v4/classic/parse.js
+  // ../../../node_modules/zod/v4/classic/parse.js
   var parse = /* @__PURE__ */ _parse(ZodRealError);
   var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
   var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -5397,7 +5397,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
   var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-  // node_modules/zod/v4/classic/schemas.js
+  // ../../../node_modules/zod/v4/classic/schemas.js
   function _ensureDefaultLocale() {
     if (!globalConfig.localeError)
       config(en_default());
@@ -6275,7 +6275,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return _superRefine(fn, params);
   }
 
-  // node_modules/zod/v4/classic/iso.js
+  // ../../../node_modules/zod/v4/classic/iso.js
   var iso_exports = {};
   __export(iso_exports, {
     ZodISODate: () => ZodISODate,
@@ -6397,7 +6397,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     status: _enum(["verified", "inferred", "unconfirmed"]),
     /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
     sources: array(union([Source, BookingSource])),
-    note: NonEmptyText.optional()
+    note: NonEmptyText.optional(),
+    /** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
+    assumptionIds: array(Id).optional()
   }).superRefine(requireSourceWhenVerified).superRefine((info, ctx) => {
     if (info.status === "unconfirmed" && info.note === void 0) {
       ctx.addIssue({
@@ -6406,7 +6408,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         path: ["note"]
       });
     }
+    if (info.assumptionIds?.length && info.status !== "unconfirmed") {
+      ctx.addIssue({
+        code: "custom",
+        message: "依賴假設的資訊要標為待確認",
+        path: ["status"]
+      });
+    }
   });
+  var Assumption = strictObject({ id: Id, text: NonEmptyText });
   var PracticalInfo = strictObject({
     id: Id,
     category: _enum([
@@ -6559,7 +6569,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     practicalInfo: array(PracticalInfo),
     bookings: array(Booking),
     todos: array(Todo),
-    days: array(Day).min(1)
+    days: array(Day).min(1),
+    assumptions: array(Assumption).optional()
   }).superRefine((itinerary, ctx) => {
     const { trip } = itinerary;
     if (trip.endDate < trip.startDate) {
@@ -6592,7 +6603,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     reportDuplicates(itinerary.bookings, "id", ctx, ["bookings"]);
     reportDuplicates(itinerary.todos, "id", ctx, ["todos"]);
     reportDuplicateTimelineIds(itinerary.days, ctx);
-    reportUnknownBookingSources(itinerary, ctx);
+    reportDuplicates(itinerary.assumptions ?? [], "id", ctx, ["assumptions"]);
+    reportUnknownReferences(itinerary, ctx);
   });
   function reportDuplicateTimelineIds(days, ctx) {
     reportRepeatedValues(
@@ -6606,9 +6618,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       duplicateMessage("id")
     );
   }
-  function reportUnknownBookingSources(itinerary, ctx) {
+  function reportUnknownReferences(itinerary, ctx) {
     const bookingIds = new Set(itinerary.bookings.map((booking) => booking.id));
-    const check = (provenance, path) => {
+    const assumptionIds = new Set(
+      (itinerary.assumptions ?? []).map((assumption) => assumption.id)
+    );
+    forEachProvenance(itinerary, (provenance, path) => {
       provenance.sources.forEach((source, index) => {
         if ("bookingId" in source && !bookingIds.has(source.bookingId)) {
           ctx.addIssue({
@@ -6618,7 +6633,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           });
         }
       });
-    };
+      provenance.assumptionIds?.forEach((id, index) => {
+        if (!assumptionIds.has(id)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `找不到假設「${id}」`,
+            path: [...path, "provenance", "assumptionIds", index]
+          });
+        }
+      });
+    });
+  }
+  function forEachProvenance(itinerary, check) {
     itinerary.practicalInfo.forEach((info, i) => {
       check(info.provenance, ["practicalInfo", i]);
     });
@@ -6676,6 +6702,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         requirementId: Id.optional(),
         problem: NonEmptyText
       })
+    ),
+    /** 行程中每條假設合併自哪些審核假設編號（`${itemId}-a${n}`）。 */
+    assumptionSources: array(
+      strictObject({ assumptionId: Id, from: array(Id) })
     )
   });
 
@@ -6743,8 +6773,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     checks: array(RequirementCheck),
     /** 能靠再研究解決的問題。 */
     fixes: array(NonEmptyText),
-    /** 只有擁有者能決定的事。 */
-    questionsForOwner: array(NonEmptyText)
+    /** 只有擁有者能決定、而且答案會推翻安排的事；有這種問題時項目要停下來問。 */
+    questionsForOwner: array(NonEmptyText),
+    /** 先照假設排、事後再向擁有者確認也行得通的事；不妨礙通過。 */
+    assumptions: array(NonEmptyText)
   }).superRefine((verdict, ctx) => {
     reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);
     if (!verdict.pass) return;

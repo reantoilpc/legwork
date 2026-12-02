@@ -29,5 +29,6 @@
 			"requirementId": "kid-nap",
 			"problem": "午餐安排在 13:00 午睡時段，請餐廳項目改找能提早用餐的店"
 		}
-	]
+	],
+	"assumptionSources": []
 }

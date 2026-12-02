@@ -13,8 +13,10 @@ export const ReviewVerdict = z
 		checks: z.array(RequirementCheck),
 		/** 能靠再研究解決的問題。 */
 		fixes: z.array(NonEmptyText),
-		/** 只有擁有者能決定的事。 */
+		/** 只有擁有者能決定、而且答案會推翻安排的事；有這種問題時項目要停下來問。 */
 		questionsForOwner: z.array(NonEmptyText),
+		/** 先照假設排、事後再向擁有者確認也行得通的事；不妨礙通過。 */
+		assumptions: z.array(NonEmptyText),
 	})
 	.superRefine((verdict, ctx) => {
 		reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);

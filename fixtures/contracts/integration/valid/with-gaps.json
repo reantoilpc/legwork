@@ -27,5 +27,6 @@
 			"itemId": "*",
 			"problem": "總花費超出預算約 TWD 5,000，需要擁有者決定取捨"
 		}
-	]
+	],
+	"assumptionSources": []
 }

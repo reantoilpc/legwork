@@ -74,6 +74,8 @@ const Provenance = z
 		/** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
 		sources: z.array(z.union([Source, BookingSource])),
 		note: NonEmptyText.optional(),
+		/** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
+		assumptionIds: z.array(Id).optional(),
 	})
 	.superRefine(requireSourceWhenVerified)
 	.superRefine((info, ctx) => {
@@ -84,7 +86,17 @@ const Provenance = z
 				path: ["note"],
 			});
 		}
+		if (info.assumptionIds?.length && info.status !== "unconfirmed") {
+			ctx.addIssue({
+				code: "custom",
+				message: "依賴假設的資訊要標為待確認",
+				path: ["status"],
+			});
+		}
 	});
+
+/** 審核員先照假設通過、待擁有者確認的事。 */
+const Assumption = z.strictObject({ id: Id, text: NonEmptyText });
 
 const PracticalInfo = z.strictObject({
 	id: Id,
@@ -265,6 +277,7 @@ export const Itinerary = z
 		bookings: z.array(Booking),
 		todos: z.array(Todo),
 		days: z.array(Day).min(1),
+		assumptions: z.array(Assumption).optional(),
 	})
 	.superRefine((itinerary, ctx) => {
 		const { trip } = itinerary;
@@ -302,7 +315,8 @@ export const Itinerary = z
 		reportDuplicates(itinerary.bookings, "id", ctx, ["bookings"]);
 		reportDuplicates(itinerary.todos, "id", ctx, ["todos"]);
 		reportDuplicateTimelineIds(itinerary.days, ctx);
-		reportUnknownBookingSources(itinerary, ctx);
+		reportDuplicates(itinerary.assumptions ?? [], "id", ctx, ["assumptions"]);
+		reportUnknownReferences(itinerary, ctx);
 	});
 
 export type Itinerary = z.infer<typeof Itinerary>;
@@ -324,12 +338,15 @@ function reportDuplicateTimelineIds(
 	);
 }
 
-function reportUnknownBookingSources(
+function reportUnknownReferences(
 	itinerary: Itinerary,
 	ctx: z.RefinementCtx,
 ): void {
 	const bookingIds = new Set(itinerary.bookings.map((booking) => booking.id));
-	const check = (provenance: z.infer<typeof Provenance>, path: IssuePath) => {
+	const assumptionIds = new Set(
+		(itinerary.assumptions ?? []).map((assumption) => assumption.id),
+	);
+	forEachProvenance(itinerary, (provenance, path) => {
 		provenance.sources.forEach((source, index) => {
 			if ("bookingId" in source && !bookingIds.has(source.bookingId)) {
 				ctx.addIssue({
@@ -339,8 +356,22 @@ function reportUnknownBookingSources(
 				});
 			}
 		});
-	};
+		provenance.assumptionIds?.forEach((id, index) => {
+			if (!assumptionIds.has(id)) {
+				ctx.addIssue({
+					code: "custom",
+					message: `找不到假設「${id}」`,
+					path: [...path, "provenance", "assumptionIds", index],
+				});
+			}
+		});
+	});
+}
 
+function forEachProvenance(
+	itinerary: Itinerary,
+	check: (provenance: z.infer<typeof Provenance>, path: IssuePath) => void,
+): void {
 	itinerary.practicalInfo.forEach((info, i) => {
 		check(info.provenance, ["practicalInfo", i]);
 	});

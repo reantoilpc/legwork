@@ -13,5 +13,6 @@
 		}
 	],
 	"fixes": ["D2 晴空塔改到 16:00 以後，或改到上午"],
-	"questionsForOwner": ["晴空塔若只剩下午時段，可以接受小孩當天不午睡嗎？"]
+	"questionsForOwner": ["晴空塔若只剩下午時段，可以接受小孩當天不午睡嗎？"],
+	"assumptions": []
 }
