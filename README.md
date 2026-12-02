@@ -56,6 +56,13 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
 
+## 引擎 skill
+
+`.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
+
+- 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。
+
 ## 持續整合
 
 `.github/workflows/ci.yml` 會在 pull request 與 push 到 main 時依序執行 lint、型別檢查與測試，結果顯示在 PR 的檢查欄位。
