@@ -56,6 +56,14 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
 
+## 天氣更新
+
+`src/weather/` 更新行程資料每一天的 `weather` 欄位，資料來源是 Open-Meteo（免 key，限非商業用途）：
+
+- `updateWeather(itinerary, { now, source })`：以目的地時區（`trip.destination.timeZone`）計算今天；今天起 16 天內（含今天）寫入每日預報，之後的日子寫入最近 10 個已有歷史資料年份的同日平均（最高溫、最低溫、降雨量）。今天以前的日子保留原資料。
+- 回傳 `status`：`updated`、`trip-ended`（目的地今天已過結束日，原樣回傳）、`no-coordinates`（目的地沒有座標，無法查詢）；`problems` 列出沒能更新的原因，那些日子保留上一次的資料。更新後的資料不符合 itinerary 契約時整份不寫入。
+- `createOpenMeteoSource({ fetch, now })`：以 Node 的 `fetch` 呼叫 forecast API 與 historical archive API。自動測試只用假時鐘與假來源，不連網路；每日排程另見 #33。
+
 ## 持續整合
 
 `.github/workflows/ci.yml` 會在 pull request 與 push 到 main 時依序執行 lint、型別檢查與測試，結果顯示在 PR 的檢查欄位。
