@@ -12,7 +12,7 @@ export function renderOverviewPage(itinerary: Itinerary): string {
 		title: trip.title,
 		body: html`<header>
 <h1>${trip.title}</h1>
-<p>${trip.destination.name}・${trip.startDate} ～ ${trip.endDate}</p>
+<p>${bilingualName(trip.destination)}・${trip.startDate} ～ ${trip.endDate}</p>
 </header>
 <main>
 ${itinerary.days.map(renderDay)}
@@ -38,10 +38,16 @@ function renderEntry(entry: TimelineEntry): SafeHtml {
 	return html`<li>
 <p><span class="time">${timeRange(entry)}</span> ${entry.title}</p>
 ${entry.titleLocal && html`<p class="local">${entry.titleLocal}</p>`}
-${entry.place && html`<p class="place">地點：${entry.place.name}</p>`}
+${entry.place && html`<p class="place">地點：${bilingualName(entry.place)}</p>`}
 ${entry.note && html`<p>${entry.note}</p>`}
 </li>
 `;
+}
+
+/** 中文名稱為主，當地原名不同時並列在括號裡。 */
+function bilingualName(place: { name: string; nameLocal?: string }): string {
+	if (!place.nameLocal || place.nameLocal === place.name) return place.name;
+	return `${place.name}（${place.nameLocal}）`;
 }
 
 function timeRange(entry: TimelineEntry): string {

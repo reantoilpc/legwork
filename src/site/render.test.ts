@@ -73,6 +73,27 @@ describe("行程網站首頁", () => {
 		expect(text).toContain("Tom & Jerry's <b>咖啡</b>");
 	});
 
+	it("地點名稱以中文為主並列當地原名", () => {
+		const itinerary = loadItinerary("tokyo-family.json");
+		itinerary.trip.destination = {
+			...itinerary.trip.destination,
+			name: "東京都",
+			nameLocal: "とうきょう",
+		};
+
+		const text = visibleText(indexHtml(itinerary));
+
+		expect(text).toContain("地點：成田機場第 2 航廈（成田空港第2ターミナル）");
+		expect(text).toContain("東京都（とうきょう）・2027-03-28");
+	});
+
+	it("當地原名與中文名稱相同時只顯示一次", () => {
+		const text = visibleText(indexHtml(loadItinerary("tokyo-family.json")));
+
+		expect(text).toContain("東京・2027-03-28");
+		expect(text).not.toContain("東京（東京）");
+	});
+
 	it("跨午夜的項目標示結束時間在隔天", () => {
 		const text = visibleText(indexHtml(loadItinerary("overnight-entry.json")));
 
