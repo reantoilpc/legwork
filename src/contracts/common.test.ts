@@ -13,6 +13,8 @@ describe("WebLink", () => {
 		"https://example.com/wiki/Foo_(bar)",
 		"https://files.example.com/a/261017%EF%BC%9Acalender%20202712.pdf",
 		"https://example.com:443/search?q=東京&lang=ja#results",
+		"https://my-site.example.com:65535/",
+		"https://a.io",
 	])("接受 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(true);
 	});
@@ -38,6 +40,12 @@ describe("WebLink", () => {
 		"https://example.com】",
 		"https://example.com/《書名》",
 		"https://example.com/……",
+		"https://-",
+		"https://-example.com",
+		"https://example-.com",
+		"https://a",
+		"https://example.com:99999",
+		"https://example.com:65536",
 	])("拒絕 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(false);
 	});
