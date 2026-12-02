@@ -7100,6 +7100,104 @@ ${JSON.stringify(research)}`,
     ].join("\n\n");
   }
 
+  // src/engine/revise.ts
+  function revisionIssues(pack, revision) {
+    const issues = [];
+    const itemIds = new Set(pack.items.map((item) => item.id));
+    if (revision.corrections.length === 0) {
+      issues.push({ path: "revise.corrections", message: "至少要有一筆更正" });
+    }
+    const assumptionIds = new Set(
+      revision.previous.assumptions.map(({ id }) => id)
+    );
+    revision.corrections.forEach(({ assumptionId }, index) => {
+      if (!assumptionIds.has(assumptionId)) {
+        issues.push({
+          path: `revise.corrections.${index}.assumptionId`,
+          message: `上次結果沒有假設「${assumptionId}」`
+        });
+      }
+    });
+    revision.previous.assumptions.forEach(({ affects }, a) => {
+      affects.forEach((itemId, i) => {
+        if (!itemIds.has(itemId)) {
+          issues.push({
+            path: `revise.previous.assumptions.${a}.affects.${i}`,
+            message: `套件沒有研究項目「${itemId}」`
+          });
+        }
+      });
+    });
+    const previousIds = new Set(revision.previous.items.map((i) => i.itemId));
+    const missing = pack.items.filter((item) => !previousIds.has(item.id));
+    if (missing.length > 0) {
+      issues.push({
+        path: "revise.previous.items",
+        message: `缺少這些研究項目的上次結果：${missing.map((item) => item.id).join("、")}`
+      });
+    }
+    return issues;
+  }
+  function assertValidRevision(pack, revision) {
+    const issues = revisionIssues(pack, revision);
+    if (issues.length > 0) {
+      throw new Error(
+        `修正假設的輸入不合格：
+${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
+      );
+    }
+  }
+  function correctionRules(requirements, revision) {
+    const used = new Set(requirements.requirements.map(({ id }) => id));
+    let next = 1;
+    const freshId = () => {
+      while (used.has(`owner-correction-${next}`)) next++;
+      const id = `owner-correction-${next}`;
+      used.add(id);
+      return id;
+    };
+    return revision.corrections.map(({ assumptionId, correction }) => {
+      const assumption = revision.previous.assumptions.find(
+        ({ id }) => id === assumptionId
+      );
+      const original = assumption?.text ?? assumptionId;
+      const affects = assumption?.affects ?? [];
+      return {
+        requirement: {
+          id: freshId(),
+          text: `擁有者已確認：先前假設「${original}」不正確，實際是：${correction}`,
+          appliesTo: affects.length > 0 ? affects : ["*"]
+        },
+        problem: `擁有者更正了假設「${original}」：${correction}`
+      };
+    });
+  }
+  function planRevision(pack, requirements, revision) {
+    const rules = correctionRules(requirements, revision);
+    const targets = pack.items.flatMap((item) => {
+      const problems = rules.filter(({ requirement }) => requirement.appliesTo.includes(item.id)).map(({ problem }) => problem);
+      const previous = revision.previous.items.find(
+        ({ itemId }) => itemId === item.id
+      );
+      if (problems.length === 0 || !previous) return [];
+      return [{ item, problems, prior: previous.research }];
+    });
+    return {
+      requirements: {
+        ...requirements,
+        requirements: [
+          ...requirements.requirements,
+          ...rules.map(({ requirement }) => requirement)
+        ]
+      },
+      targets,
+      merge: (rerun) => pack.items.flatMap((item) => {
+        const outcome = rerun.find(({ itemId }) => itemId === item.id) ?? revision.previous.items.find(({ itemId }) => itemId === item.id);
+        return outcome ? [outcome] : [];
+      })
+    };
+  }
+
   // src/engine/plan.ts
   var defaultPlanLimits = {
     ...defaultLimits,
@@ -7108,9 +7206,12 @@ ${JSON.stringify(research)}`,
   var invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
   async function runPlan(runtime, input) {
     const limits = resolvePlanLimits(input.limits);
+    if (input.revise) assertValidRevision(input.pack, input.revise);
+    const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
+    if (revision) input = { ...input, requirements: revision.requirements };
     const session = new ResearchSession(runtime, input, limits);
     const researched = session.summarize(
-      await session.research(session.allItems())
+      revision ? revision.merge(await session.research(revision.targets)) : await session.research(session.allItems())
     );
     if (researched.status !== "all-passed") return researched;
     let items = researched.items;
@@ -7328,20 +7429,46 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       maxRounds: number2().int().positive().optional(),
       maxAgents: number2().int().positive().optional(),
       maxIntegrationPasses: number2().int().positive().optional()
-    }).optional()
+    }).optional(),
+    revise: unknown().optional()
+  });
+  var RevisionShape = strictObject({
+    previous: strictObject({
+      items: array(
+        strictObject({
+          itemId: Id,
+          status: literal("passed"),
+          rounds: number2().int().positive(),
+          research: unknown(),
+          verdict: unknown(),
+          assumptions: array(strictObject({ id: Id, text: NonEmptyText }))
+        })
+      ),
+      assumptions: array(
+        strictObject({ id: Id, text: NonEmptyText, affects: array(Id) })
+      )
+    }),
+    corrections: array(
+      strictObject({ assumptionId: Id, correction: NonEmptyText })
+    )
   });
   function parseArgs(args) {
     const shape = ArgsShape.safeParse(args);
     const fields = typeof args === "object" && args !== null ? args : {};
     const requirements = validate2("requirements", fields.requirements);
     const pack = validate2("pack", fields.pack);
-    if (!shape.success || !requirements.ok || !pack.ok) {
+    const revision = parseRevision(
+      shape.success ? shape.data.revise : void 0,
+      pack.ok ? pack.value : void 0
+    );
+    if (!shape.success || !requirements.ok || !pack.ok || !revision.ok) {
       const problems = [
         ...shape.success ? [] : shape.error.issues.map(
           (issue2) => problemLine(issue2.path.map(String), issue2.message)
         ),
         ...requirements.ok ? [] : issueLines("requirements", requirements.issues),
-        ...pack.ok ? [] : issueLines("pack", pack.issues)
+        ...pack.ok ? [] : issueLines("pack", pack.issues),
+        ...revision.ok ? [] : revision.problems
       ];
       throw new Error(
         `Workflow 輸入不合格：
@@ -7352,8 +7479,49 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       requirements: requirements.value,
       pack: pack.value,
       now: shape.data.now,
-      limits: shape.data.limits
+      limits: shape.data.limits,
+      ...revision.value && { revise: revision.value }
     };
+  }
+  function parseRevision(raw, pack) {
+    if (raw === void 0) return { ok: true, value: void 0 };
+    const shape = RevisionShape.safeParse(raw);
+    if (!shape.success) {
+      return {
+        ok: false,
+        problems: shape.error.issues.map(
+          (issue2) => problemLine(["revise", ...issue2.path.map(String)], issue2.message)
+        )
+      };
+    }
+    const problems = [];
+    const items = shape.data.previous.items.map((item, index) => {
+      const prefix = `revise.previous.items.${index}`;
+      const research = validate2("research", item.research);
+      const verdict = validate2("verdict", item.verdict);
+      if (!research.ok) {
+        problems.push(...issueLines(`${prefix}.research`, research.issues));
+      }
+      if (!verdict.ok) {
+        problems.push(...issueLines(`${prefix}.verdict`, verdict.issues));
+      }
+      return research.ok && verdict.ok ? { ...item, research: research.value, verdict: verdict.value } : null;
+    });
+    const value = {
+      ...shape.data,
+      previous: {
+        ...shape.data.previous,
+        items: items.filter((item) => item !== null)
+      }
+    };
+    if (pack && problems.length === 0) {
+      problems.push(
+        ...revisionIssues(pack, value).map(
+          ({ path, message }) => problemLine([path], message)
+        )
+      );
+    }
+    return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
   }
   function issueLines(field, issues) {
     return issues.map(

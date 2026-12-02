@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Timestamp } from "../contracts/common.js";
+import { Id, NonEmptyText, Timestamp } from "../contracts/common.js";
 import { type ContractIssue, validate } from "../contracts/index.js";
 import {
 	type PlanInput,
@@ -8,6 +8,7 @@ import {
 	runPlan,
 } from "../engine/plan.js";
 import type { AgentOptions } from "../engine/research-review.js";
+import { type Revision, revisionIssues } from "../engine/revise.js";
 
 /** Workflow 腳本可用的全域函式中，引擎用得到的部分。 */
 export interface WorkflowGlobals {
@@ -43,6 +44,29 @@ const ArgsShape = z.strictObject({
 			maxIntegrationPasses: z.number().int().positive().optional(),
 		} satisfies Record<keyof PlanLimits, z.ZodType>)
 		.optional(),
+	revise: z.unknown().optional(),
+});
+
+/** research 與 verdict 另用契約驗證，才能指出契約內的欄位路徑。 */
+const RevisionShape = z.strictObject({
+	previous: z.strictObject({
+		items: z.array(
+			z.strictObject({
+				itemId: Id,
+				status: z.literal("passed"),
+				rounds: z.number().int().positive(),
+				research: z.unknown(),
+				verdict: z.unknown(),
+				assumptions: z.array(z.strictObject({ id: Id, text: NonEmptyText })),
+			}),
+		),
+		assumptions: z.array(
+			z.strictObject({ id: Id, text: NonEmptyText, affects: z.array(Id) }),
+		),
+	}),
+	corrections: z.array(
+		z.strictObject({ assumptionId: Id, correction: NonEmptyText }),
+	),
 });
 
 /** 輸入不合格時一次列出所有問題，在派出任何 agent 之前就停下。 */
@@ -54,8 +78,12 @@ function parseArgs(args: unknown): PlanInput {
 	};
 	const requirements = validate("requirements", fields.requirements);
 	const pack = validate("pack", fields.pack);
+	const revision = parseRevision(
+		shape.success ? shape.data.revise : undefined,
+		pack.ok ? pack.value : undefined,
+	);
 
-	if (!shape.success || !requirements.ok || !pack.ok) {
+	if (!shape.success || !requirements.ok || !pack.ok || !revision.ok) {
 		const problems = [
 			...(shape.success
 				? []
@@ -66,6 +94,7 @@ function parseArgs(args: unknown): PlanInput {
 				? []
 				: issueLines("requirements", requirements.issues)),
 			...(pack.ok ? [] : issueLines("pack", pack.issues)),
+			...(revision.ok ? [] : revision.problems),
 		];
 		throw new Error(
 			`Workflow 輸入不合格：\n${problems.map((p) => `- ${p}`).join("\n")}`,
@@ -76,7 +105,59 @@ function parseArgs(args: unknown): PlanInput {
 		pack: pack.value,
 		now: shape.data.now,
 		limits: shape.data.limits,
+		...(revision.value && { revise: revision.value }),
 	};
+}
+
+type ParsedRevision =
+	| { ok: true; value: Revision | undefined }
+	| { ok: false; problems: string[] };
+
+/** pack 不合格時無法比對項目，只檢查格式與契約。 */
+function parseRevision(
+	raw: unknown,
+	pack: PlanInput["pack"] | undefined,
+): ParsedRevision {
+	if (raw === undefined) return { ok: true, value: undefined };
+	const shape = RevisionShape.safeParse(raw);
+	if (!shape.success) {
+		return {
+			ok: false,
+			problems: shape.error.issues.map((issue) =>
+				problemLine(["revise", ...issue.path.map(String)], issue.message),
+			),
+		};
+	}
+	const problems: string[] = [];
+	const items = shape.data.previous.items.map((item, index) => {
+		const prefix = `revise.previous.items.${index}`;
+		const research = validate("research", item.research);
+		const verdict = validate("verdict", item.verdict);
+		if (!research.ok) {
+			problems.push(...issueLines(`${prefix}.research`, research.issues));
+		}
+		if (!verdict.ok) {
+			problems.push(...issueLines(`${prefix}.verdict`, verdict.issues));
+		}
+		return research.ok && verdict.ok
+			? { ...item, research: research.value, verdict: verdict.value }
+			: null;
+	});
+	const value: Revision = {
+		...shape.data,
+		previous: {
+			...shape.data.previous,
+			items: items.filter((item) => item !== null),
+		},
+	};
+	if (pack && problems.length === 0) {
+		problems.push(
+			...revisionIssues(pack, value).map(({ path, message }) =>
+				problemLine([path], message),
+			),
+		);
+	}
+	return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
 }
 
 function issueLines(field: string, issues: ContractIssue[]): string[] {

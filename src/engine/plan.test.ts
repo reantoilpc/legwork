@@ -7,7 +7,11 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import { type PlanInput, type PlanResult, runPlan } from "./plan.js";
-import type { AgentOptions, WorkflowRuntime } from "./research-review.js";
+import type {
+	AgentOptions,
+	PassedItem,
+	WorkflowRuntime,
+} from "./research-review.js";
 
 const requirements: RequirementList = {
 	requirements: [
@@ -376,6 +380,207 @@ describe("假設", () => {
 			expect(second?.prompt).toContain(mentioned);
 		},
 	);
+});
+
+describe("擁有者修正假設", () => {
+	function previousItem(itemId: string, assumptions: string[]): PassedItem {
+		return {
+			itemId,
+			status: "passed",
+			rounds: 1,
+			research: { summary: `${itemId} 上次的研究`, entries: [] },
+			verdict: assuming(itemId, assumptions),
+			assumptions: assumptions.map((text, index) => ({
+				id: `${itemId}-a${index + 1}`,
+				text,
+			})),
+		};
+	}
+
+	const previous = {
+		items: [
+			previousItem("attractions", ["當天不下雨"]),
+			previousItem("restaurants", ["飯店在東京車站一帶"]),
+			previousItem("lodging", ["住在東京站附近"]),
+		],
+		assumptions: [
+			{ ...hotelArea, affects: ["restaurants", "lodging"] },
+			{ id: "attractions-a1", text: "當天不下雨", affects: ["attractions"] },
+		],
+	};
+
+	const correctHotelArea: NonNullable<PlanInput["revise"]> = {
+		previous,
+		corrections: [{ assumptionId: "hotel-area", correction: "飯店在新宿" }],
+	};
+
+	/** 重跑的審核員也要逐條確認更正需求，否則項目不會通過。 */
+	function checksCorrection(itemId: string, id = "owner-correction-1") {
+		const verdict = passing(itemId);
+		return {
+			...verdict,
+			checks: [
+				...verdict.checks,
+				{ requirementId: id, met: true, evidence: "已改以新宿安排" },
+			],
+		};
+	}
+
+	const reviewsCorrection = {
+		restaurants: [checksCorrection("restaurants")],
+		lodging: [checksCorrection("lodging")],
+	};
+
+	const coversCorrection = integration({
+		coveredRequirementIds: [...allRequirementIds, "owner-correction-1"],
+	});
+
+	it("只重跑受影響的項目，其餘沿用上次結果，再帶著更正需求重新統整", async () => {
+		const { run, calls } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		const result = expectStatus(
+			await run({ revise: correctHotelArea }),
+			"ready",
+		);
+
+		expect(count(calls, "research", "attractions")).toBe(0);
+		expect(count(calls, "review", "attractions")).toBe(0);
+		expect(count(calls, "research", "restaurants")).toBe(1);
+		expect(count(calls, "research", "lodging")).toBe(1);
+		expect(count(calls, "integrate")).toBe(1);
+		expect(result.agentsUsed).toBe(5);
+		expect(result.items.map((item) => item.itemId)).toEqual([
+			"attractions",
+			"restaurants",
+			"lodging",
+		]);
+		expect(result.items[0]).toEqual(previous.items[0]);
+		expect(result.items[1]?.research).toEqual(researchFor("restaurants", 1));
+	});
+
+	it("更正內容轉成擁有者已確認的需求，重跑的研究員、審核員與統整員都看得到", async () => {
+		const { run, calls } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		await run({ revise: correctHotelArea });
+
+		const prompts = (role: Role, itemId?: string) =>
+			calls
+				.filter((call) => call.role === role && call.itemId === itemId)
+				.map((call) => call.prompt);
+		const requirementLine = "[owner-correction-1]";
+		const [research] = prompts("research", "lodging");
+		expect(research).toContain(requirementLine);
+		expect(research).toContain("飯店在東京站附近");
+		expect(research).toContain("飯店在新宿");
+		expect(research).toContain("lodging 上次的研究");
+		expect(prompts("review", "restaurants")[0]).toContain(requirementLine);
+		expect(prompts("integrate")[0]).toContain("（適用：restaurants、lodging）");
+		expect(prompts("integrate")[0]).toContain(requirementLine);
+	});
+
+	it("統整結果沒有涵蓋更正需求時，退回受影響的項目重查", async () => {
+		const { run, calls } = runtime({
+			review: reviewsCorrection,
+			integrate: [integration(), coversCorrection],
+		});
+
+		expectStatus(await run({ revise: correctHotelArea }), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research", "lodging")).toBe(2);
+		expect(count(calls, "research", "attractions")).toBe(0);
+	});
+
+	it("更正需求的 id 避開既有需求", async () => {
+		const { run, calls } = runtime({
+			review: {
+				restaurants: [checksCorrection("restaurants", "owner-correction-2")],
+				lodging: [checksCorrection("lodging", "owner-correction-2")],
+			},
+			integrate: [
+				integration({
+					coveredRequirementIds: [
+						...allRequirementIds,
+						"owner-correction-1",
+						"owner-correction-2",
+					],
+				}),
+			],
+		});
+
+		await run({
+			requirements: {
+				...requirements,
+				requirements: [
+					...requirements.requirements,
+					{
+						id: "owner-correction-1",
+						text: "不坐夜車",
+						appliesTo: ["attractions"],
+					},
+				],
+			},
+			revise: correctHotelArea,
+		});
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("[owner-correction-2]");
+	});
+
+	it("重跑的項目沒有通過時，照研究審核的結果回傳", async () => {
+		const { run } = runtime({
+			review: { ...reviewsCorrection, lodging: [failing("lodging")] },
+		});
+
+		const result = expectStatus(
+			await run({ revise: correctHotelArea }),
+			"needs-owner-input",
+		);
+
+		expect(result.stuck.map((report) => report.itemId)).toEqual(["lodging"]);
+	});
+
+	it.each<[string, NonNullable<PlanInput["revise"]>, string]>([
+		["沒有任何更正", { previous, corrections: [] }, "revise.corrections"],
+		[
+			"更正的假設不在上次結果中",
+			{
+				previous,
+				corrections: [{ assumptionId: "no-such", correction: "飯店在新宿" }],
+			},
+			"revise.corrections.0.assumptionId",
+		],
+		[
+			"上次結果的假設影響不存在的項目",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					assumptions: [{ ...hotelArea, affects: ["tickets"] }],
+				},
+			},
+			"revise.previous.assumptions.0.affects.0",
+		],
+		[
+			"上次結果沒有涵蓋全部項目",
+			{
+				...correctHotelArea,
+				previous: { ...previous, items: previous.items.slice(1) },
+			},
+			"revise.previous.items",
+		],
+	])("%s時丟出列出問題的錯誤，且不派出 agent", async (_case, revise, path) => {
+		const { run, calls } = runtime();
+
+		await expect(run({ revise })).rejects.toThrow(path);
+		expect(calls).toHaveLength(0);
+	});
 });
 
 describe("研究與審核沒有全部通過", () => {

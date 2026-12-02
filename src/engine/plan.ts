@@ -16,6 +16,7 @@ import {
 	resolvePositiveLimit,
 	type WorkflowRuntime,
 } from "./research-review.js";
+import { assertValidRevision, planRevision, type Revision } from "./revise.js";
 
 export interface PlanLimits extends Limits {
 	/** 全部項目通過後最多統整幾次（含第一次）。 */
@@ -29,6 +30,7 @@ export const defaultPlanLimits: PlanLimits = {
 
 export interface PlanInput extends Omit<ResearchReviewInput, "limits"> {
 	limits?: Partial<PlanLimits>;
+	revise?: Revision;
 }
 
 /** 統整後仍未解決的問題；itemId 為「*」表示無法歸屬單一研究項目。 */
@@ -72,9 +74,16 @@ export async function runPlan(
 	input: PlanInput,
 ): Promise<PlanResult> {
 	const limits = resolvePlanLimits(input.limits);
+	if (input.revise) assertValidRevision(input.pack, input.revise);
+	const revision =
+		input.revise && planRevision(input.pack, input.requirements, input.revise);
+	// 更正需求要進到需求清單，重跑的審核與之後的統整涵蓋檢查才會看到
+	if (revision) input = { ...input, requirements: revision.requirements };
 	const session = new ResearchSession(runtime, input, limits);
 	const researched = session.summarize(
-		await session.research(session.allItems()),
+		revision
+			? revision.merge(await session.research(revision.targets))
+			: await session.research(session.allItems()),
 	);
 	if (researched.status !== "all-passed") return researched;
 
