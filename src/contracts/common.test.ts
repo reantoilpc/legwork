@@ -15,6 +15,8 @@ describe("WebLink", () => {
 		"https://example.com:443/search?q=東京&lang=ja#results",
 		"https://my-site.example.com:65535/",
 		"https://a.io",
+		"https://ja.wikipedia.org/wiki/東京ディズニー・リゾート",
+		"https://example.jp/ｶﾌｪ･ﾚｽﾄﾗﾝ",
 	])("接受 %s", (link) => {
 		expect(WebLink.safeParse(link).success).toBe(true);
 	});
