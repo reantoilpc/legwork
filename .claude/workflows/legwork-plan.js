@@ -6352,6 +6352,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
   }
 
+  // src/contracts/assumption.ts
+  var Assumption = strictObject({ id: Id, text: NonEmptyText });
+  var PlanAssumption = Assumption.extend({
+    /** 擁有者修正這條假設時要重跑的研究項目，依 pack 項目順序。 */
+    affects: array(Id)
+  });
+
   // src/contracts/itinerary.ts
   var IsoDate = iso_exports.date();
   var ClockTime = iso_exports.time({ precision: -1 });
@@ -6397,13 +6404,22 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     status: _enum(["verified", "inferred", "unconfirmed"]),
     /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
     sources: array(union([Source, BookingSource])),
-    note: NonEmptyText.optional()
+    note: NonEmptyText.optional(),
+    /** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
+    assumptionIds: array(Id).optional()
   }).superRefine(requireSourceWhenVerified).superRefine((info, ctx) => {
     if (info.status === "unconfirmed" && info.note === void 0) {
       ctx.addIssue({
         code: "custom",
         message: "待確認的資訊要說明待確認什麼",
         path: ["note"]
+      });
+    }
+    if (info.assumptionIds?.length && info.status !== "unconfirmed") {
+      ctx.addIssue({
+        code: "custom",
+        message: "依賴假設的資訊要標為待確認",
+        path: ["status"]
       });
     }
   });
@@ -6559,7 +6575,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     practicalInfo: array(PracticalInfo),
     bookings: array(Booking),
     todos: array(Todo),
-    days: array(Day).min(1)
+    days: array(Day).min(1),
+    assumptions: array(Assumption).optional()
   }).superRefine((itinerary, ctx) => {
     const { trip } = itinerary;
     if (trip.endDate < trip.startDate) {
@@ -6592,7 +6609,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     reportDuplicates(itinerary.bookings, "id", ctx, ["bookings"]);
     reportDuplicates(itinerary.todos, "id", ctx, ["todos"]);
     reportDuplicateTimelineIds(itinerary.days, ctx);
-    reportUnknownBookingSources(itinerary, ctx);
+    reportDuplicates(itinerary.assumptions ?? [], "id", ctx, ["assumptions"]);
+    reportUnknownReferences(itinerary, ctx);
   });
   function reportDuplicateTimelineIds(days, ctx) {
     reportRepeatedValues(
@@ -6606,9 +6624,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       duplicateMessage("id")
     );
   }
-  function reportUnknownBookingSources(itinerary, ctx) {
+  function reportUnknownReferences(itinerary, ctx) {
     const bookingIds = new Set(itinerary.bookings.map((booking) => booking.id));
-    const check = (provenance, path) => {
+    const assumptionIds = new Set(
+      (itinerary.assumptions ?? []).map((assumption) => assumption.id)
+    );
+    forEachProvenance(itinerary, (provenance, path) => {
       provenance.sources.forEach((source, index) => {
         if ("bookingId" in source && !bookingIds.has(source.bookingId)) {
           ctx.addIssue({
@@ -6618,7 +6639,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           });
         }
       });
-    };
+      provenance.assumptionIds?.forEach((id, index) => {
+        if (!assumptionIds.has(id)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `找不到假設「${id}」`,
+            path: [...path, "provenance", "assumptionIds", index]
+          });
+        }
+      });
+    });
+  }
+  function forEachProvenance(itinerary, check) {
     itinerary.practicalInfo.forEach((info, i) => {
       check(info.provenance, ["practicalInfo", i]);
     });
@@ -6676,6 +6708,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         requirementId: Id.optional(),
         problem: NonEmptyText
       })
+    ),
+    /** 行程中每條假設合併自哪些審核假設編號（`${itemId}-a${n}`）。 */
+    assumptionSources: array(
+      strictObject({ assumptionId: Id, from: array(Id) })
     )
   });
 
@@ -6743,8 +6779,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     checks: array(RequirementCheck),
     /** 能靠再研究解決的問題。 */
     fixes: array(NonEmptyText),
-    /** 只有擁有者能決定的事。 */
-    questionsForOwner: array(NonEmptyText)
+    /** 只有擁有者能決定、而且答案會推翻安排的事；有這種問題時項目要停下來問。 */
+    questionsForOwner: array(NonEmptyText),
+    /** 先照假設排、事後再向擁有者確認也行得通的事；不妨礙通過。 */
+    assumptions: array(NonEmptyText)
   }).superRefine((verdict, ctx) => {
     reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);
     if (!verdict.pass) return;
@@ -6936,7 +6974,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 status: "passed",
                 rounds: round,
                 research,
-                verdict
+                verdict,
+                assumptions: verdict.assumptions.map((text, index) => ({
+                  id: `${item.id}-a${index + 1}`,
+                  text
+                }))
               };
             }
             if (unmet.length === 0 && verdict.fixes.length === 0 && verdict.questionsForOwner.length > 0) {
@@ -7056,8 +7098,119 @@ ${requirementLines(requirements)}`,
 ${item.rubric}`,
       `研究結果：
 ${JSON.stringify(research)}`,
-      "能靠再研究解決的問題寫進 fixes；只有擁有者能決定的事寫進 questionsForOwner。"
+      [
+        "能靠再研究解決的問題寫進 fixes。",
+        "只有擁有者能決定、而且答案會推翻安排的事寫進 questionsForOwner，例如小孩年紀不符合景點的限制；有這種問題就不能通過。",
+        "先照某個假設安排、事後再向擁有者確認也行得通的事寫進 assumptions，例如「假設飯店在東京站附近」「13:00 前到飯店即可」；有假設不妨礙通過。"
+      ].join("\n")
     ].join("\n\n");
+  }
+
+  // src/engine/revise.ts
+  function revisionIssues(pack, revision) {
+    const issues = [];
+    const itemIds = new Set(pack.items.map((item) => item.id));
+    if (revision.corrections.length === 0) {
+      issues.push({ path: "revise.corrections", message: "至少要有一筆更正" });
+    }
+    const { assumptions } = revision.previous;
+    const seen = /* @__PURE__ */ new Set();
+    assumptions.forEach(({ id }, a) => {
+      if (seen.has(id)) {
+        issues.push({
+          path: `revise.previous.assumptions.${a}.id`,
+          message: duplicateMessage("假設")(id)
+        });
+      }
+      seen.add(id);
+    });
+    revision.corrections.forEach(({ assumptionId }, index) => {
+      const a = assumptions.findIndex(({ id }) => id === assumptionId);
+      if (a === -1) {
+        issues.push({
+          path: `revise.corrections.${index}.assumptionId`,
+          message: `上次結果沒有假設「${assumptionId}」`
+        });
+      } else if (assumptions[a]?.affects.length === 0) {
+        issues.push({
+          path: `revise.previous.assumptions.${a}.affects`,
+          message: `被更正的假設「${assumptionId}」沒有影響任何研究項目，無法重跑`
+        });
+      }
+    });
+    revision.previous.assumptions.forEach(({ affects }, a) => {
+      affects.forEach((itemId, i) => {
+        if (!itemIds.has(itemId)) {
+          issues.push({
+            path: `revise.previous.assumptions.${a}.affects.${i}`,
+            message: `套件沒有研究項目「${itemId}」`
+          });
+        }
+      });
+    });
+    const previousIds = new Set(revision.previous.items.map((i) => i.itemId));
+    const missing = pack.items.filter((item) => !previousIds.has(item.id));
+    if (missing.length > 0) {
+      issues.push({
+        path: "revise.previous.items",
+        message: `缺少這些研究項目的上次結果：${missing.map((item) => item.id).join("、")}`
+      });
+    }
+    return issues;
+  }
+  function assertValidRevision(pack, revision) {
+    const issues = revisionIssues(pack, revision);
+    if (issues.length > 0) {
+      throw new Error(
+        `修正假設的輸入不合格：
+${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
+      );
+    }
+  }
+  function correctionRules(requirements, revision) {
+    const used = new Set(requirements.requirements.map(({ id }) => id));
+    let next = 1;
+    const freshId = () => {
+      while (used.has(`owner-correction-${next}`)) next++;
+      const id = `owner-correction-${next}`;
+      used.add(id);
+      return id;
+    };
+    return revision.corrections.flatMap(
+      ({ assumptionId, correction }) => revision.previous.assumptions.filter(({ id }) => id === assumptionId).map(({ text, affects }) => ({
+        requirement: {
+          id: freshId(),
+          text: `擁有者已確認：先前假設「${text}」不正確，實際是：${correction}`,
+          appliesTo: affects
+        },
+        problem: `擁有者更正了假設「${text}」：${correction}`
+      }))
+    );
+  }
+  function planRevision(pack, requirements, revision) {
+    const rules = correctionRules(requirements, revision);
+    const targets = pack.items.flatMap((item) => {
+      const problems = rules.filter(({ requirement }) => requirement.appliesTo.includes(item.id)).map(({ problem }) => problem);
+      const previous = revision.previous.items.find(
+        ({ itemId }) => itemId === item.id
+      );
+      if (problems.length === 0 || !previous) return [];
+      return [{ item, problems, prior: previous.research }];
+    });
+    return {
+      requirements: {
+        ...requirements,
+        requirements: [
+          ...requirements.requirements,
+          ...rules.map(({ requirement }) => requirement)
+        ]
+      },
+      targets,
+      merge: (rerun) => pack.items.flatMap((item) => {
+        const outcome = rerun.find(({ itemId }) => itemId === item.id) ?? revision.previous.items.find(({ itemId }) => itemId === item.id);
+        return outcome ? [outcome] : [];
+      })
+    };
   }
 
   // src/engine/plan.ts
@@ -7068,9 +7221,12 @@ ${JSON.stringify(research)}`,
   var invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
   async function runPlan(runtime, input) {
     const limits = resolvePlanLimits(input.limits);
-    const session = new ResearchSession(runtime, input, limits);
+    if (input.revise) assertValidRevision(input.pack, input.revise);
+    const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
+    const correctedInput = revision ? { ...input, requirements: revision.requirements } : input;
+    const session = new ResearchSession(runtime, correctedInput, limits);
     const researched = session.summarize(
-      await session.research(session.allItems())
+      revision ? revision.merge(await session.research(revision.targets)) : await session.research(session.allItems())
     );
     if (researched.status !== "all-passed") return researched;
     let items = researched.items;
@@ -7080,7 +7236,7 @@ ${JSON.stringify(research)}`,
       let output;
       try {
         output = await session.callAgent(
-          integrationPrompt(input, items, unresolved),
+          integrationPrompt(correctedInput, items, unresolved),
           {
             label: `統整：第 ${pass} 次`,
             phase: "Integrate",
@@ -7099,14 +7255,15 @@ ${JSON.stringify(research)}`,
         continue;
       }
       lastIntegration = integrated.value;
-      const review = reviewIntegration(input, lastIntegration);
+      const review = reviewIntegration(correctedInput, items, lastIntegration);
       if (review.unresolved.length === 0) {
         runtime.log(`第 ${pass} 次統整完成`);
         return {
           status: "ready",
           agentsUsed: session.agentsUsed,
           itinerary: lastIntegration.itinerary,
-          items
+          items,
+          assumptions: review.assumptions
         };
       }
       unresolved = review.unresolved;
@@ -7116,7 +7273,7 @@ ${JSON.stringify(research)}`,
         `第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`
       );
       const rerun = await session.research(
-        retryTargets(input, items, review.retries)
+        retryTargets(correctedInput, items, review.retries)
       );
       const merged = items.map(
         (passed) => rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed
@@ -7144,7 +7301,8 @@ ${JSON.stringify(research)}`,
       )
     };
   }
-  function reviewIntegration(input, result) {
+  function reviewIntegration(input, items, result) {
+    const attribution = attributeAssumptions(input, items, result);
     const covered = new Set(result.coveredRequirementIds);
     const uncovered = input.requirements.requirements.filter(
       (requirement) => !covered.has(requirement.id)
@@ -7156,7 +7314,8 @@ ${JSON.stringify(research)}`,
           itemId,
           problem: uncoveredProblem(requirement)
         }))
-      )
+      ),
+      ...attribution.problems.map((problem) => ({ itemId: "*", problem }))
     ];
     const known = new Set(input.pack.items.map((item) => item.id));
     const retries = /* @__PURE__ */ new Map();
@@ -7171,7 +7330,58 @@ ${JSON.stringify(research)}`,
       const owners = requirement.appliesTo.includes("*") ? result.gaps.filter((gap) => gap.requirementId === requirement.id).map((gap) => gap.itemId) : requirement.appliesTo;
       for (const itemId of owners) retry(itemId, uncoveredProblem(requirement));
     }
-    return { unresolved, retries };
+    return { unresolved, assumptions: attribution.assumptions, retries };
+  }
+  function attributeAssumptions(input, items, result) {
+    const reviewed = new Map(
+      items.flatMap(
+        ({ itemId, assumptions }) => assumptions.map(({ id }) => [id, itemId])
+      )
+    );
+    const merged = result.itinerary.assumptions ?? [];
+    const mergedIds = new Set(merged.map(({ id }) => id));
+    const problems = [];
+    for (const { assumptionId, from } of result.assumptionSources) {
+      if (!mergedIds.has(assumptionId)) {
+        problems.push(
+          `assumptionSources 引用了行程中沒有的假設「${assumptionId}」`
+        );
+      }
+      for (const id of from) {
+        if (!reviewed.has(id)) {
+          problems.push(
+            `假設「${assumptionId}」的來源「${id}」不是任何審核假設的編號`
+          );
+        }
+      }
+    }
+    const attributed = /* @__PURE__ */ new Set();
+    const fromMerged = merged.map(({ id, text }) => {
+      const from = result.assumptionSources.filter((source) => source.assumptionId === id).flatMap((source) => source.from).filter((reviewId) => reviewed.has(reviewId));
+      if (from.length === 0) {
+        problems.push(
+          `行程假設「${id}」沒有在 assumptionSources 列出來自哪些審核假設`
+        );
+      }
+      for (const reviewId of from) attributed.add(reviewId);
+      const sourceItems = new Set(from.map((reviewId) => reviewed.get(reviewId)));
+      return {
+        id,
+        text,
+        affects: input.pack.items.map((item) => item.id).filter((itemId) => sourceItems.has(itemId))
+      };
+    });
+    const unattributed = items.flatMap(
+      ({ itemId, assumptions }) => assumptions.filter(({ id }) => !attributed.has(id)).map(({ id, text }) => ({ id, text, affects: [itemId] }))
+    );
+    for (const { id } of unattributed) {
+      if (mergedIds.has(id)) {
+        problems.push(
+          `行程假設「${id}」與未歸屬的審核假設編號相同，請改用其他 id`
+        );
+      }
+    }
+    return { assumptions: [...fromMerged, ...unattributed], problems };
   }
   function uncoveredProblem(requirement) {
     return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
@@ -7187,6 +7397,7 @@ ${JSON.stringify(research)}`,
   function integrationPrompt(input, items, unresolved) {
     const requirementLines2 = input.requirements.requirements.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`).join("\n");
     const research = items.map(({ itemId, research: research2 }) => ({ itemId, research: research2 }));
+    const assumptionLines = items.flatMap(({ assumptions }) => assumptions).map(({ id, text }) => `- [${id}] ${text}`).join("\n");
     return [
       "你是審核員二號，把各研究項目通過審核的研究結果統整成一份行程。",
       `現在時間：${input.now}。`,
@@ -7197,6 +7408,12 @@ ${requirementLines2}`,
 ${input.pack.integratorRubric}`,
       `研究結果：
 ${JSON.stringify(research)}`,
+      assumptionLines ? [
+        `審核員先照假設通過的事（方括號內是審核假設編號）：
+${assumptionLines}`,
+        "同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
+        "依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。"
+      ].join("\n") : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
@@ -7227,20 +7444,47 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       maxRounds: number2().int().positive().optional(),
       maxAgents: number2().int().positive().optional(),
       maxIntegrationPasses: number2().int().positive().optional()
-    }).optional()
+    }).optional(),
+    revise: unknown().optional()
+  });
+  var RevisionShape = strictObject({
+    previous: strictObject({
+      items: array(
+        strictObject({
+          itemId: Id,
+          status: literal("passed"),
+          rounds: number2().int().positive(),
+          research: unknown(),
+          verdict: unknown(),
+          assumptions: array(Assumption)
+        })
+      ),
+      assumptions: array(PlanAssumption)
+    }),
+    corrections: array(
+      strictObject({
+        assumptionId: Id,
+        correction: NonEmptyText
+      })
+    )
   });
   function parseArgs(args) {
     const shape = ArgsShape.safeParse(args);
     const fields = typeof args === "object" && args !== null ? args : {};
     const requirements = validate2("requirements", fields.requirements);
     const pack = validate2("pack", fields.pack);
-    if (!shape.success || !requirements.ok || !pack.ok) {
+    const revision = parseRevision(
+      shape.success ? shape.data.revise : void 0,
+      pack.ok ? pack.value : void 0
+    );
+    if (!shape.success || !requirements.ok || !pack.ok || !revision.ok) {
       const problems = [
         ...shape.success ? [] : shape.error.issues.map(
           (issue2) => problemLine(issue2.path.map(String), issue2.message)
         ),
         ...requirements.ok ? [] : issueLines("requirements", requirements.issues),
-        ...pack.ok ? [] : issueLines("pack", pack.issues)
+        ...pack.ok ? [] : issueLines("pack", pack.issues),
+        ...revision.ok ? [] : revision.problems
       ];
       throw new Error(
         `Workflow 輸入不合格：
@@ -7251,8 +7495,49 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       requirements: requirements.value,
       pack: pack.value,
       now: shape.data.now,
-      limits: shape.data.limits
+      limits: shape.data.limits,
+      ...revision.value && { revise: revision.value }
     };
+  }
+  function parseRevision(raw, pack) {
+    if (raw === void 0) return { ok: true, value: void 0 };
+    const shape = RevisionShape.safeParse(raw);
+    if (!shape.success) {
+      return {
+        ok: false,
+        problems: shape.error.issues.map(
+          (issue2) => problemLine(["revise", ...issue2.path.map(String)], issue2.message)
+        )
+      };
+    }
+    const problems = [];
+    const items = shape.data.previous.items.map((item, index) => {
+      const prefix = `revise.previous.items.${index}`;
+      const research = validate2("research", item.research);
+      const verdict = validate2("verdict", item.verdict);
+      if (!research.ok) {
+        problems.push(...issueLines(`${prefix}.research`, research.issues));
+      }
+      if (!verdict.ok) {
+        problems.push(...issueLines(`${prefix}.verdict`, verdict.issues));
+      }
+      return research.ok && verdict.ok ? { ...item, research: research.value, verdict: verdict.value } : null;
+    });
+    const value = {
+      ...shape.data,
+      previous: {
+        ...shape.data.previous,
+        items: items.filter((item) => item !== null)
+      }
+    };
+    if (pack && problems.length === 0) {
+      problems.push(
+        ...revisionIssues(pack, value).map(
+          ({ path, message }) => problemLine([path], message)
+        )
+      );
+    }
+    return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
   }
   function issueLines(field, issues) {
     return issues.map(

@@ -5,6 +5,7 @@
 		"pass": true,
 		"checks": [{ "requirementId": "kid-nap", "met": true, "evidence": "" }],
 		"fixes": [],
-		"questionsForOwner": []
+		"questionsForOwner": [],
+		"assumptions": []
 	}
 }

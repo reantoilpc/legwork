@@ -66,6 +66,7 @@ const integration: IntegrationResult = {
 	},
 	coveredRequirementIds: ["kid-nap", "kid-menu"],
 	gaps: [],
+	assumptionSources: [],
 };
 
 const validArgs = {
@@ -93,16 +94,24 @@ function research(itemId: string): ResearchResult {
 	};
 }
 
-function verdict(itemId: string, pass: boolean): ReviewVerdict {
+function verdict(
+	itemId: string,
+	pass: boolean,
+	assumptions: string[] = [],
+	corrections: string[] = [],
+): ReviewVerdict {
 	return {
 		pass,
-		checks: (applicable[itemId] ?? []).map((requirementId) => ({
-			requirementId,
-			met: pass,
-			evidence: pass ? "已確認" : "沒有提到",
-		})),
+		checks: [...(applicable[itemId] ?? []), ...corrections].map(
+			(requirementId) => ({
+				requirementId,
+				met: pass,
+				evidence: pass ? "已確認" : "沒有提到",
+			}),
+		),
 		fixes: pass ? [] : ["補上兒童餐的來源"],
 		questionsForOwner: pass ? [] : ["可以接受沒有兒童餐嗎"],
+		assumptions,
 	};
 }
 
@@ -112,22 +121,49 @@ const schemaRoles = [
 	[JSON.stringify(toWorkflowSchema("integration")), "integrate"],
 ] as const;
 
-/** failing 裡的項目審核一律不通過；其餘照常通過。 */
-function fakeAgent(failing: string[] = []) {
+/** prompt 中列出的擁有者更正需求 id。 */
+function correctionIds(prompt: string): string[] {
+	// 需求清單中方括號包住的更正需求 id，例如 [owner-correction-1]
+	return [...prompt.matchAll(/\[(owner-correction-\d+)\]/g)].map(
+		(match) => match[1] ?? "",
+	);
+}
+
+/**
+ * failing 裡的項目審核一律不通過；其餘照常通過，並附上 assumptions 裡該項目的假設。
+ * 審核員與統整員會確認 prompt 中列出的擁有者更正需求。
+ */
+function fakeAgent(
+	failing: string[] = [],
+	assumptions: Record<string, string[]> = {},
+) {
 	const calls: string[] = [];
 	const phases = new Set<string | undefined>();
-	const agent = async (_prompt: string, options: AgentOptions) => {
+	const agent = async (prompt: string, options: AgentOptions) => {
 		calls.push(options.label);
 		phases.add(options.phase);
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
-		if (role === "integrate") return integration;
+		if (role === "integrate") {
+			return {
+				...integration,
+				coveredRequirementIds: [
+					...integration.coveredRequirementIds,
+					...correctionIds(prompt),
+				],
+			};
+		}
 		const itemId = pack.items.find((item) =>
 			options.label.includes(item.id),
 		)?.id;
 		if (!role || !itemId) return null;
 		if (role === "research") return research(itemId);
-		return verdict(itemId, !failing.includes(itemId));
+		return verdict(
+			itemId,
+			!failing.includes(itemId),
+			assumptions[itemId],
+			correctionIds(prompt),
+		);
 	};
 	return { agent, calls, phases };
 }
@@ -195,6 +231,49 @@ describe("以 Workflow 執行打包產物", () => {
 		expect([...phases].sort()).toEqual([...declared].sort());
 	});
 
+	it("審核員附上假設時照樣通過，規劃結果列出假設與影響的項目", async () => {
+		const { agent } = fakeAgent([], { restaurants: ["飯店在東京站附近"] });
+
+		const result = await runWorkflow(agent, validArgs);
+
+		expect(result).toMatchObject({
+			status: "ready",
+			assumptions: [
+				{
+					id: "restaurants-a1",
+					text: "飯店在東京站附近",
+					affects: ["restaurants"],
+				},
+			],
+		});
+	});
+
+	it("擁有者修正假設時只重跑受影響的項目，並重新統整", async () => {
+		const first = fakeAgent([], { restaurants: ["飯店在東京站附近"] });
+		const ready = (await runWorkflow(first.agent, validArgs)) as {
+			items: unknown[];
+			assumptions: unknown[];
+		};
+		const { agent, calls } = fakeAgent();
+
+		const result = await runWorkflow(agent, {
+			...validArgs,
+			revise: {
+				previous: { items: ready.items, assumptions: ready.assumptions },
+				corrections: [
+					{ assumptionId: "restaurants-a1", correction: "飯店在新宿" },
+				],
+			},
+		});
+
+		expect(result).toMatchObject({ status: "ready", assumptions: [] });
+		expect(calls).toEqual([
+			"研究：餐廳（restaurants）第 1 輪",
+			"審核：餐廳（restaurants）第 1 輪",
+			"統整：第 1 次",
+		]);
+	});
+
 	it("有項目一直審核不通過時回傳需要擁有者回答的問題", async () => {
 		const { agent } = fakeAgent(["restaurants"]);
 
@@ -245,6 +324,40 @@ describe("以 Workflow 執行打包產物", () => {
 			"args.limits.maxAgents",
 		],
 		["沒有傳入 args", undefined, "args："],
+		[
+			"修正的上次結果不合格",
+			{
+				...validArgs,
+				revise: {
+					previous: {
+						items: [
+							{
+								itemId: "sights",
+								status: "passed",
+								rounds: 1,
+								research: research("sights"),
+								verdict: { pass: true },
+								assumptions: [],
+							},
+						],
+						assumptions: [],
+					},
+					corrections: [{ assumptionId: "sights-a1", correction: "改去新宿" }],
+				},
+			},
+			"args.revise.previous.items.0.verdict.checks",
+		],
+		[
+			"更正的假設不在上次結果中",
+			{
+				...validArgs,
+				revise: {
+					previous: { items: [], assumptions: [] },
+					corrections: [{ assumptionId: "sights-a1", correction: "改去新宿" }],
+				},
+			},
+			"args.revise.corrections.0.assumptionId",
+		],
 	])("%s時丟出列出問題的錯誤，且不派 agent", async (_case, args, path) => {
 		const { agent, calls } = fakeAgent();
 

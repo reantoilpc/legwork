@@ -7,7 +7,11 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import { type PlanInput, type PlanResult, runPlan } from "./plan.js";
-import type { AgentOptions, WorkflowRuntime } from "./research-review.js";
+import type {
+	AgentOptions,
+	PassedItem,
+	WorkflowRuntime,
+} from "./research-review.js";
 
 const requirements: RequirementList = {
 	requirements: [
@@ -82,6 +86,7 @@ function integration(
 		itinerary,
 		coveredRequirementIds: allRequirementIds,
 		gaps: [],
+		assumptionSources: [],
 		...extra,
 	};
 }
@@ -100,6 +105,7 @@ function passing(itemId: string): ReviewVerdict {
 		})),
 		fixes: [],
 		questionsForOwner: [],
+		assumptions: [],
 	};
 }
 
@@ -113,6 +119,7 @@ function failing(itemId: string): ReviewVerdict {
 		})),
 		fixes: ["補上營業時間的來源"],
 		questionsForOwner: ["可以接受步行 20 分鐘嗎"],
+		assumptions: [],
 	};
 }
 
@@ -135,17 +142,18 @@ const schemaRoles: [string, Role][] = [
 interface Call {
 	role: Role;
 	itemId?: string;
+	prompt: string;
 }
 
 function fakeAgent(script: Script) {
 	const calls: Call[] = [];
-	const agent = async (_prompt: string, options: AgentOptions) => {
+	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
 		if (!role) throw new Error(`未預期的 schema：${options.label}`);
 		if (role === "integrate") {
 			const nth = calls.filter((call) => call.role === role).length;
-			calls.push({ role });
+			calls.push({ role, prompt });
 			const replies = script.integrate ?? [integration()];
 			return reply(replies[Math.min(nth, replies.length - 1)]);
 		}
@@ -156,7 +164,7 @@ function fakeAgent(script: Script) {
 		const nth = calls.filter(
 			(call) => call.role === role && call.itemId === itemId,
 		).length;
-		calls.push({ role, itemId });
+		calls.push({ role, itemId, prompt });
 		const replies =
 			script[role]?.[itemId] ??
 			(role === "research"
@@ -215,6 +223,385 @@ describe("統整", () => {
 		]);
 		expect(count(calls, "integrate")).toBe(1);
 		expect(result.agentsUsed).toBe(7);
+	});
+});
+
+function assuming(itemId: string, assumptions: string[]): ReviewVerdict {
+	return { ...passing(itemId), assumptions };
+}
+
+const hotelArea = { id: "hotel-area", text: "飯店在東京站附近" };
+
+/** 行程中有一段依賴 hotel-area 假設。 */
+const itineraryWithHotelArea: Itinerary = {
+	...itinerary,
+	days: [
+		{
+			date: "2027-03-28",
+			timeline: [
+				{
+					id: "d1-hotel",
+					start: "12:30",
+					kind: "lodging",
+					title: "回飯店午睡",
+					provenance: {
+						status: "unconfirmed",
+						sources: [],
+						note: "飯店位置未定",
+						assumptionIds: ["hotel-area"],
+					},
+				},
+			],
+		},
+	],
+	assumptions: [hotelArea],
+};
+
+describe("假設", () => {
+	const reviews = {
+		attractions: [assuming("attractions", ["當天不下雨"])],
+		restaurants: [assuming("restaurants", ["飯店在東京車站一帶"])],
+		lodging: [assuming("lodging", ["住在東京站附近"])],
+	};
+
+	it("統整員合併同義假設時，規劃結果列出合併後的假設與它影響的項目，未歸屬的審核假設單獨列出", async () => {
+		const { run, calls } = runtime({
+			review: reviews,
+			integrate: [
+				integration({
+					itinerary: itineraryWithHotelArea,
+					assumptionSources: [
+						{
+							assumptionId: "hotel-area",
+							from: ["lodging-a1", "restaurants-a1"],
+						},
+					],
+				}),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.assumptions).toEqual([
+			{
+				id: "hotel-area",
+				text: "飯店在東京站附近",
+				affects: ["restaurants", "lodging"],
+			},
+			{ id: "attractions-a1", text: "當天不下雨", affects: ["attractions"] },
+		]);
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("[restaurants-a1] 飯店在東京車站一帶");
+		expect(prompt).toContain("[attractions-a1] 當天不下雨");
+	});
+
+	it("沒有任何假設時，規劃結果的假設為空", async () => {
+		const { run } = runtime();
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.assumptions).toEqual([]);
+	});
+
+	it.each<[string, Partial<IntegrationResult>, string]>([
+		[
+			"來源引用不存在的審核假設",
+			{
+				itinerary: itineraryWithHotelArea,
+				assumptionSources: [
+					{ assumptionId: "hotel-area", from: ["lodging-a9"] },
+				],
+			},
+			"lodging-a9",
+		],
+		[
+			"來源引用不存在的行程假設",
+			{
+				assumptionSources: [
+					{ assumptionId: "hotel-area", from: ["lodging-a1"] },
+				],
+			},
+			"hotel-area",
+		],
+		[
+			"行程假設沒有列出來源",
+			{ itinerary: itineraryWithHotelArea, assumptionSources: [] },
+			"hotel-area",
+		],
+		[
+			"行程假設的來源為空",
+			{
+				itinerary: itineraryWithHotelArea,
+				assumptionSources: [{ assumptionId: "hotel-area", from: [] }],
+			},
+			"hotel-area",
+		],
+		[
+			"行程假設 id 與未歸屬的審核假設編號相同",
+			{
+				itinerary: {
+					...itinerary,
+					assumptions: [{ id: "attractions-a1", text: "飯店在東京站附近" }],
+				},
+				assumptionSources: [
+					{
+						assumptionId: "attractions-a1",
+						from: ["lodging-a1", "restaurants-a1"],
+					},
+				],
+			},
+			"attractions-a1",
+		],
+	])(
+		"%s時視為統整問題，帶著問題進入下一次統整，不重查",
+		async (_case, broken, mentioned) => {
+			const { run, calls } = runtime({
+				review: reviews,
+				integrate: [
+					integration(broken),
+					integration({
+						itinerary: itineraryWithHotelArea,
+						assumptionSources: [
+							{
+								assumptionId: "hotel-area",
+								from: ["lodging-a1", "restaurants-a1"],
+							},
+						],
+					}),
+				],
+			});
+
+			expectStatus(await run(), "ready");
+
+			expect(count(calls, "integrate")).toBe(2);
+			expect(count(calls, "research")).toBe(3);
+			const second = calls.filter((call) => call.role === "integrate")[1];
+			expect(second?.prompt).toContain(`（*）`);
+			expect(second?.prompt).toContain(mentioned);
+		},
+	);
+});
+
+describe("擁有者修正假設", () => {
+	function previousItem(itemId: string, assumptions: string[]): PassedItem {
+		return {
+			itemId,
+			status: "passed",
+			rounds: 1,
+			research: { summary: `${itemId} 上次的研究`, entries: [] },
+			verdict: assuming(itemId, assumptions),
+			assumptions: assumptions.map((text, index) => ({
+				id: `${itemId}-a${index + 1}`,
+				text,
+			})),
+		};
+	}
+
+	const previous = {
+		items: [
+			previousItem("attractions", ["當天不下雨"]),
+			previousItem("restaurants", ["飯店在東京車站一帶"]),
+			previousItem("lodging", ["住在東京站附近"]),
+		],
+		assumptions: [
+			{ ...hotelArea, affects: ["restaurants", "lodging"] },
+			{ id: "attractions-a1", text: "當天不下雨", affects: ["attractions"] },
+		],
+	};
+
+	const correctHotelArea: NonNullable<PlanInput["revise"]> = {
+		previous,
+		corrections: [{ assumptionId: "hotel-area", correction: "飯店在新宿" }],
+	};
+
+	/** 重跑的審核員也要逐條確認更正需求，否則項目不會通過。 */
+	function checksCorrection(itemId: string, id = "owner-correction-1") {
+		const verdict = passing(itemId);
+		return {
+			...verdict,
+			checks: [
+				...verdict.checks,
+				{ requirementId: id, met: true, evidence: "已改以新宿安排" },
+			],
+		};
+	}
+
+	const reviewsCorrection = {
+		restaurants: [checksCorrection("restaurants")],
+		lodging: [checksCorrection("lodging")],
+	};
+
+	const coversCorrection = integration({
+		coveredRequirementIds: [...allRequirementIds, "owner-correction-1"],
+	});
+
+	it("只重跑受影響的項目，其餘沿用上次結果，再帶著更正需求重新統整", async () => {
+		const { run, calls } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		const result = expectStatus(
+			await run({ revise: correctHotelArea }),
+			"ready",
+		);
+
+		expect(count(calls, "research", "attractions")).toBe(0);
+		expect(count(calls, "review", "attractions")).toBe(0);
+		expect(count(calls, "research", "restaurants")).toBe(1);
+		expect(count(calls, "research", "lodging")).toBe(1);
+		expect(count(calls, "integrate")).toBe(1);
+		expect(result.agentsUsed).toBe(5);
+		expect(result.items.map((item) => item.itemId)).toEqual([
+			"attractions",
+			"restaurants",
+			"lodging",
+		]);
+		expect(result.items[0]).toEqual(previous.items[0]);
+		expect(result.items[1]?.research).toEqual(researchFor("restaurants", 1));
+	});
+
+	it("更正內容轉成擁有者已確認的需求，重跑的研究員、審核員與統整員都看得到", async () => {
+		const { run, calls } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		await run({ revise: correctHotelArea });
+
+		const prompts = (role: Role, itemId?: string) =>
+			calls
+				.filter((call) => call.role === role && call.itemId === itemId)
+				.map((call) => call.prompt);
+		const requirementLine = "[owner-correction-1]";
+		const [research] = prompts("research", "lodging");
+		expect(research).toContain(requirementLine);
+		expect(research).toContain("飯店在東京站附近");
+		expect(research).toContain("飯店在新宿");
+		expect(research).toContain("lodging 上次的研究");
+		expect(prompts("review", "restaurants")[0]).toContain(requirementLine);
+		expect(prompts("integrate")[0]).toContain("（適用：restaurants、lodging）");
+		expect(prompts("integrate")[0]).toContain(requirementLine);
+	});
+
+	it("統整結果沒有涵蓋更正需求時，退回受影響的項目重查", async () => {
+		const { run, calls } = runtime({
+			review: reviewsCorrection,
+			integrate: [integration(), coversCorrection],
+		});
+
+		expectStatus(await run({ revise: correctHotelArea }), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research", "lodging")).toBe(2);
+		expect(count(calls, "research", "attractions")).toBe(0);
+	});
+
+	it("更正需求的 id 避開既有需求", async () => {
+		const { run, calls } = runtime({
+			review: {
+				restaurants: [checksCorrection("restaurants", "owner-correction-2")],
+				lodging: [checksCorrection("lodging", "owner-correction-2")],
+			},
+			integrate: [
+				integration({
+					coveredRequirementIds: [
+						...allRequirementIds,
+						"owner-correction-1",
+						"owner-correction-2",
+					],
+				}),
+			],
+		});
+
+		await run({
+			requirements: {
+				...requirements,
+				requirements: [
+					...requirements.requirements,
+					{
+						id: "owner-correction-1",
+						text: "不坐夜車",
+						appliesTo: ["attractions"],
+					},
+				],
+			},
+			revise: correctHotelArea,
+		});
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("[owner-correction-2]");
+	});
+
+	it("重跑的項目沒有通過時，照研究審核的結果回傳", async () => {
+		const { run } = runtime({
+			review: { ...reviewsCorrection, lodging: [failing("lodging")] },
+		});
+
+		const result = expectStatus(
+			await run({ revise: correctHotelArea }),
+			"needs-owner-input",
+		);
+
+		expect(result.stuck.map((report) => report.itemId)).toEqual(["lodging"]);
+	});
+
+	it.each<[string, NonNullable<PlanInput["revise"]>, string]>([
+		["沒有任何更正", { previous, corrections: [] }, "revise.corrections"],
+		[
+			"更正的假設不在上次結果中",
+			{
+				previous,
+				corrections: [{ assumptionId: "no-such", correction: "飯店在新宿" }],
+			},
+			"revise.corrections.0.assumptionId",
+		],
+		[
+			"上次結果的假設影響不存在的項目",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					assumptions: [{ ...hotelArea, affects: ["tickets"] }],
+				},
+			},
+			"revise.previous.assumptions.0.affects.0",
+		],
+		[
+			"被更正的假設沒有影響任何項目",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					assumptions: [{ ...hotelArea, affects: [] }],
+				},
+			},
+			"revise.previous.assumptions.0.affects",
+		],
+		[
+			"上次結果的假設編號重複",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					assumptions: [...previous.assumptions, { ...hotelArea, affects: [] }],
+				},
+			},
+			"revise.previous.assumptions.2.id",
+		],
+		[
+			"上次結果沒有涵蓋全部項目",
+			{
+				...correctHotelArea,
+				previous: { ...previous, items: previous.items.slice(1) },
+			},
+			"revise.previous.items",
+		],
+	])("%s時丟出列出問題的錯誤，且不派出 agent", async (_case, revise, path) => {
+		const { run, calls } = runtime();
+
+		await expect(run({ revise })).rejects.toThrow(path);
+		expect(calls).toHaveLength(0);
 	});
 });
 

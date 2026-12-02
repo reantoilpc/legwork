@@ -16,6 +16,10 @@ export const IntegrationResult = z.strictObject({
 			problem: NonEmptyText,
 		}),
 	),
+	/** 行程中每條假設合併自哪些審核假設編號（`${itemId}-a${n}`）。 */
+	assumptionSources: z.array(
+		z.strictObject({ assumptionId: Id, from: z.array(Id) }),
+	),
 });
 
 export type IntegrationResult = z.infer<typeof IntegrationResult>;

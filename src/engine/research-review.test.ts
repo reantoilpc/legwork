@@ -65,6 +65,7 @@ function passing(itemId: string): ReviewVerdict {
 		})),
 		fixes: [],
 		questionsForOwner: [],
+		assumptions: [],
 	};
 }
 
@@ -81,6 +82,7 @@ function failing(
 		})),
 		fixes: ["補上營業時間的來源"],
 		questionsForOwner: [],
+		assumptions: [],
 		...extra,
 	};
 }
@@ -160,6 +162,31 @@ describe("研究與審核迴圈", () => {
 			expect(calls).toContainEqual({ role: "research", itemId: id });
 			expect(calls).toContainEqual({ role: "review", itemId: id });
 		}
+	});
+
+	it("審核員附上假設仍可通過，通過的項目帶著依項目編號的假設", async () => {
+		const { run } = runtime({
+			review: {
+				restaurants: [
+					{
+						...passing("restaurants"),
+						assumptions: ["飯店在東京站附近", "13:00 前到飯店即可"],
+					},
+				],
+			},
+		});
+
+		const result = await run();
+
+		expect(result.status).toBe("all-passed");
+		expect(item(result, "restaurants")).toMatchObject({
+			status: "passed",
+			assumptions: [
+				{ id: "restaurants-a1", text: "飯店在東京站附近" },
+				{ id: "restaurants-a2", text: "13:00 前到飯店即可" },
+			],
+		});
+		expect(item(result, "attractions")).toMatchObject({ assumptions: [] });
 	});
 
 	it("不通過時重查，第 2 輪通過就停止", async () => {

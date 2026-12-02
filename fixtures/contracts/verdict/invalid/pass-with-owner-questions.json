@@ -21,6 +21,7 @@
 			}
 		],
 		"fixes": [],
-		"questionsForOwner": ["要不要改去室內？"]
+		"questionsForOwner": ["要不要改去室內？"],
+		"assumptions": []
 	}
 }

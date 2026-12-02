@@ -21,6 +21,7 @@
 			"days": [{ "date": "2027-03-28", "timeline": [] }]
 		},
 		"coveredRequirementIds": [],
-		"gaps": [{ "itemId": "tickets", "problem": "" }]
+		"gaps": [{ "itemId": "tickets", "problem": "" }],
+		"assumptionSources": []
 	}
 }

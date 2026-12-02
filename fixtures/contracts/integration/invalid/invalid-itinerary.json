@@ -38,6 +38,7 @@
 			]
 		},
 		"coveredRequirementIds": ["kid-nap"],
-		"gaps": []
+		"gaps": [],
+		"assumptionSources": []
 	}
 }

@@ -1,3 +1,4 @@
+import type { Assumption } from "../contracts/assumption.js";
 import {
 	toWorkflowSchema,
 	type ValidationResult,
@@ -45,12 +46,16 @@ export interface ResearchReviewInput {
 
 type ResearchItem = PackDefinition["items"][number];
 
+/** 審核員提出的假設；id 為 `${itemId}-a${n}`，n 從 1 起，依審核結果中的順序。 */
+export type ReviewAssumption = Assumption;
+
 export interface PassedItem {
 	itemId: string;
 	status: "passed";
 	rounds: number;
 	research: ResearchResult;
 	verdict: ReviewVerdict;
+	assumptions: ReviewAssumption[];
 }
 
 /** 項目最後一份合格的研究與審核結果；verdict 只會是針對這份 research 的審核。 */
@@ -242,6 +247,10 @@ export class ResearchSession {
 							rounds: round,
 							research,
 							verdict,
+							assumptions: verdict.assumptions.map((text, index) => ({
+								id: `${item.id}-a${index + 1}`,
+								text,
+							})),
 						};
 					}
 					// 研究員查不出只有擁有者知道的事，再重查只是白花 agent
@@ -425,6 +434,10 @@ function reviewPrompt(
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
 		`研究結果：\n${JSON.stringify(research)}`,
-		"能靠再研究解決的問題寫進 fixes；只有擁有者能決定的事寫進 questionsForOwner。",
+		[
+			"能靠再研究解決的問題寫進 fixes。",
+			"只有擁有者能決定、而且答案會推翻安排的事寫進 questionsForOwner，例如小孩年紀不符合景點的限制；有這種問題就不能通過。",
+			"先照某個假設安排、事後再向擁有者確認也行得通的事寫進 assumptions，例如「假設飯店在東京站附近」「13:00 前到飯店即可」；有假設不妨礙通過。",
+		].join("\n"),
 	].join("\n\n");
 }
