@@ -50,6 +50,12 @@ type ResearchItem = PackDefinition["items"][number];
 /** 審核員提出的假設；id 為 `${itemId}-a${n}`，n 從 1 起，依審核結果中的順序。 */
 export type ReviewAssumption = Assumption;
 
+/** 審核員的補充建議；id 為 `${itemId}-s${n}`，n 從 1 起，會成為行前待辦的 id。 */
+export interface ReviewSuggestion {
+	id: string;
+	text: string;
+}
+
 export interface PassedItem {
 	itemId: string;
 	status: "passed";
@@ -57,6 +63,7 @@ export interface PassedItem {
 	research: ResearchResult;
 	verdict: ReviewVerdict;
 	assumptions: ReviewAssumption[];
+	suggestions: ReviewSuggestion[];
 }
 
 /** 項目最後一份合格的研究與審核結果；verdict 只會是針對這份 research 的審核。 */
@@ -264,8 +271,9 @@ export class ResearchSession {
 							rounds: round,
 							research,
 							verdict,
-							assumptions: verdict.assumptions.map((text, index) => ({
-								id: `${item.id}-a${index + 1}`,
+							assumptions: reviewAssumptions(item.id, verdict),
+							suggestions: verdict.suggestions.map((text, index) => ({
+								id: `${item.id}-s${index + 1}`,
 								text,
 							})),
 						};
@@ -404,6 +412,21 @@ function isClaimingPass(raw: unknown): raw is { pass: true } {
 	);
 }
 
+/** 查不到的資訊也當成待確認的假設，沿用假設的歸屬與更正流程，擁有者才看得到。 */
+function reviewAssumptions(
+	itemId: string,
+	verdict: ReviewVerdict,
+): ReviewAssumption[] {
+	const unobtainable = verdict.unobtainable.map(
+		({ text, triedSources }) =>
+			`查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`,
+	);
+	return [...verdict.assumptions, ...unobtainable].map((text, index) => ({
+		id: `${itemId}-a${index + 1}`,
+		text,
+	}));
+}
+
 function reviewProblems(
 	verdict: ReviewVerdict,
 	unmet: Requirement[],
@@ -452,9 +475,13 @@ function reviewPrompt(
 		`審核標準：\n${item.rubric}`,
 		`研究結果：\n${JSON.stringify(research)}`,
 		[
-			"能靠再研究解決的問題寫進 fixes。",
-			"只有擁有者能決定、而且答案會推翻安排的事寫進 questionsForOwner，例如小孩年紀不符合景點的限制；有這種問題就不能通過。",
-			"先照某個假設安排、事後再向擁有者確認也行得通的事寫進 assumptions，例如「假設飯店在東京站附近」「13:00 前到飯店即可」；有假設不妨礙通過。",
+			"問題依下列分級寫進對應欄位，只有 fixes 與 questionsForOwner 會擋下通過：",
+			"- fixes（阻擋）：會讓行程行不通、違反需求，或官方明明查得到卻沒查的問題，例如排到休館日、撞到午睡時段、官網有公告營業時間卻沒附來源。再研究能解決，項目會退回重查。",
+			"- questionsForOwner：只有擁有者能決定、而且答案會推翻安排的事，例如小孩年紀不符合景點的限制。",
+			"- assumptions：先照某個假設安排、事後再向擁有者確認也行得通的事，例如「假設飯店在東京站附近」「13:00 前到飯店即可」。",
+			"- unobtainable（查不到）：官方本來就沒公告、重查也查不到的資訊，例如公園沒有公告開放時間、旅行日的營業日曆還沒公布。要列出試過哪些來源；會轉成待確認的假設。違反需求的問題不能寫在這裡。",
+			"- suggestions（補充建議）：不影響行程可行性、補上會更好的細節，例如補設施價格、補票價級距；會轉成行前待辦。",
+			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
 		].join("\n"),
 	].join("\n\n");
 }

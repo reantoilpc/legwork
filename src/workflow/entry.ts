@@ -63,6 +63,7 @@ const RevisionShape = z.strictObject({
 				research: z.unknown(),
 				verdict: z.unknown(),
 				assumptions: z.array(Assumption),
+				suggestions: z.array(z.strictObject({ id: Id, text: NonEmptyText })),
 			} satisfies Record<keyof PassedItem, z.ZodType>),
 		),
 		assumptions: z.array(PlanAssumption),

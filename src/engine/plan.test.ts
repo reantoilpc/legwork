@@ -14,7 +14,7 @@ import type {
 	PassedItem,
 	WorkflowRuntime,
 } from "./research-review.js";
-import type { ItemStats } from "./stats.js";
+import type { IssueCounts, ItemStats } from "./stats.js";
 
 const requirements: RequirementList = {
 	requirements: [
@@ -109,6 +109,8 @@ function passing(itemId: string): ReviewVerdict {
 		fixes: [],
 		questionsForOwner: [],
 		assumptions: [],
+		unobtainable: [],
+		suggestions: [],
 	};
 }
 
@@ -123,6 +125,8 @@ function failing(itemId: string): ReviewVerdict {
 		fixes: ["補上營業時間的來源"],
 		questionsForOwner: ["可以接受步行 20 分鐘嗎"],
 		assumptions: [],
+		unobtainable: [],
+		suggestions: [],
 	};
 }
 
@@ -225,7 +229,27 @@ function itemStats(
 		passedFirstRound: true,
 		agents: 2,
 		wastedAgents: 0,
+		issues: noIssues,
 		...overrides,
+	};
+}
+
+const noIssues: IssueCounts = {
+	unmetRequirements: 0,
+	blocking: 0,
+	ownerQuestions: 0,
+	unobtainable: 0,
+	suggestions: 0,
+	assumptions: 0,
+};
+
+/** failing() 的審核結果：需求都標未達成、一條修正意見、一個要問擁有者的問題。 */
+function failingIssues(itemId: string): IssueCounts {
+	return {
+		...noIssues,
+		unmetRequirements: (applicable[itemId] ?? []).length,
+		blocking: 1,
+		ownerQuestions: 1,
 	};
 }
 
@@ -424,6 +448,7 @@ describe("擁有者修正假設", () => {
 				id: `${itemId}-a${index + 1}`,
 				text,
 			})),
+			suggestions: [],
 		};
 	}
 
@@ -512,6 +537,8 @@ describe("擁有者修正假設", () => {
 					totalRounds: 0,
 					passedFirstRound: false,
 					agents: 0,
+					// 沿用上次的審核結果，那份審核有一條假設
+					issues: { ...noIssues, assumptions: 1 },
 				}),
 				itemStats("restaurants"),
 				itemStats("lodging"),
@@ -1015,6 +1042,177 @@ describe("統整與重查的 agent 上限", () => {
 	});
 });
 
+describe("審核問題分級", () => {
+	it("只剩查不到的資訊時照樣通過，查不到的資訊接在審核假設之後轉成待確認的假設", async () => {
+		const { run, calls } = runtime({
+			review: {
+				attractions: [
+					{
+						...assuming("attractions", ["當天不下雨"]),
+						unobtainable: [
+							{
+								text: "隅田公園的開放時間",
+								triedSources: ["墨田區官網", "東京都公園協會"],
+							},
+						],
+					},
+				],
+			},
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "research", "attractions")).toBe(1);
+		expect(result.assumptions).toEqual([
+			{ id: "attractions-a1", text: "當天不下雨", affects: ["attractions"] },
+			{
+				id: "attractions-a2",
+				text: "查不到：隅田公園的開放時間（試過：墨田區官網、東京都公園協會）；依一般規則推論，出發前再確認",
+				affects: ["attractions"],
+			},
+		]);
+	});
+
+	it("有需求沒達成時，即使審核員判通過並只列查不到與補充建議，仍退回重查", async () => {
+		const unmetButClaimingPass: ReviewVerdict = {
+			...failing("attractions"),
+			pass: true,
+			fixes: [],
+			questionsForOwner: [],
+			unobtainable: [{ text: "休館日", triedSources: ["官網"] }],
+			suggestions: ["補上門票價格"],
+		};
+		const { run, calls } = runtime({
+			review: { attractions: [unmetButClaimingPass, passing("attractions")] },
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "research", "attractions")).toBe(2);
+		expect(result.assumptions).toEqual([]);
+		expect(result.itinerary.todos).toEqual([]);
+	});
+
+	it("統計依各項目最後一份審核結果記錄各級問題的條數，卡住的項目也記錄", async () => {
+		const { run } = runtime({
+			review: {
+				attractions: [
+					{
+						...assuming("attractions", ["當天不下雨"]),
+						unobtainable: [{ text: "休館日", triedSources: ["官網"] }],
+						suggestions: ["補上門票價格", "補上停車資訊"],
+					},
+				],
+				restaurants: [failing("restaurants")],
+			},
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		const issues = Object.fromEntries(
+			result.stats.items.map((item) => [item.itemId, item.issues]),
+		);
+		expect(issues).toEqual({
+			attractions: {
+				unmetRequirements: 0,
+				blocking: 0,
+				ownerQuestions: 0,
+				unobtainable: 1,
+				suggestions: 2,
+				assumptions: 1,
+			},
+			restaurants: {
+				unmetRequirements: 2,
+				blocking: 1,
+				ownerQuestions: 1,
+				unobtainable: 0,
+				suggestions: 0,
+				assumptions: 0,
+			},
+			lodging: {
+				unmetRequirements: 0,
+				blocking: 0,
+				ownerQuestions: 0,
+				unobtainable: 0,
+				suggestions: 0,
+				assumptions: 0,
+			},
+		});
+	});
+
+	it("統整員的行前待辦 id 與補充建議編號撞名時，當成統整問題再統整一次", async () => {
+		const clashing: Itinerary = {
+			...itinerary,
+			todos: [
+				{
+					id: "restaurants-s1",
+					title: "預約餐廳",
+					links: [],
+					provenance: { status: "inferred", sources: [] },
+				},
+			],
+		};
+		const { run, calls } = runtime({
+			review: {
+				restaurants: [
+					{ ...passing("restaurants"), suggestions: ["補上兒童椅的數量"] },
+				],
+			},
+			integrate: [integration({ itinerary: clashing }), integration()],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(result.itinerary.todos.map((todo) => todo.id)).toEqual([
+			"restaurants-s1",
+		]);
+		const second = calls.filter((call) => call.role === "integrate")[1];
+		expect(second?.prompt).toContain("restaurants-s1");
+	});
+
+	it("只剩補充建議時照樣通過，每條建議由程式加進行程的行前待辦，標為待確認", async () => {
+		const { run, calls } = runtime({
+			review: {
+				restaurants: [
+					{
+						...passing("restaurants"),
+						suggestions: ["補上兒童椅的數量", "補上公休日的來源"],
+					},
+				],
+			},
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "research", "restaurants")).toBe(1);
+		expect(result.itinerary.todos).toEqual([
+			{
+				id: "restaurants-s1",
+				title: "補上兒童椅的數量",
+				detail: "審核員對「餐廳」的補充建議，出發前確認",
+				links: [],
+				provenance: {
+					status: "unconfirmed",
+					sources: [],
+					note: "審核員的補充建議，尚未查證",
+				},
+			},
+			{
+				id: "restaurants-s2",
+				title: "補上公休日的來源",
+				detail: "審核員對「餐廳」的補充建議，出發前確認",
+				links: [],
+				provenance: {
+					status: "unconfirmed",
+					sources: [],
+					note: "審核員的補充建議，尚未查證",
+				},
+			},
+		]);
+	});
+});
+
 describe("規劃統計", () => {
 	it("ready 時記錄每個項目的輪數、是否通過與 agent 數，以及整次的 agent 總數與統整次數", async () => {
 		const { run, calls } = runtime({
@@ -1114,6 +1312,7 @@ describe("規劃統計", () => {
 					passedFirstRound: false,
 					agents: 6,
 					wastedAgents: 6,
+					issues: failingIssues("restaurants"),
 				}),
 				itemStats("lodging"),
 			],
@@ -1154,6 +1353,8 @@ describe("規劃統計", () => {
 			passedFirstRound: false,
 			agents: 1,
 			wastedAgents: 1,
+			// 只派出研究員，還沒有審核結果
+			issues: null,
 		});
 		expect(result.stats).toEqual({
 			agents: 3,
@@ -1188,6 +1389,8 @@ describe("規劃統計", () => {
 					status: "interrupted",
 					passedFirstRound: false,
 					wastedAgents: 2,
+					// 重查那一輪還沒拿到審核結果就撞到上限
+					issues: null,
 				}),
 			],
 		});
@@ -1246,6 +1449,7 @@ describe("規劃統計", () => {
 				status: "stuck",
 				passedFirstRound: false,
 				wastedAgents: 2,
+				issues: null,
 			}),
 		);
 		expectBalanced(result, calls);

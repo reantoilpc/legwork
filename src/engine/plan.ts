@@ -129,14 +129,19 @@ export async function runPlan(
 		if (review.unresolved.length === 0) {
 			runtime.log(`第 ${pass} 次統整完成`);
 			integration.succeeded = true;
+			const itinerary = withSuggestionTodos(
+				correctedInput,
+				items,
+				lastIntegration.itinerary,
+			);
 			return withStats(
 				{
 					status: "ready",
-					itinerary: lastIntegration.itinerary,
+					itinerary,
 					items,
 					assumptions: review.assumptions,
 				},
-				lastIntegration.itinerary,
+				itinerary,
 			);
 		}
 		unresolved = review.unresolved;
@@ -205,6 +210,10 @@ function reviewIntegration(
 			})),
 		),
 		...attribution.problems.map((problem) => ({ itemId: "*", problem })),
+		...suggestionIdClashes(items, result.itinerary).map((problem) => ({
+			itemId: "*",
+			problem,
+		})),
 	];
 
 	const known = new Set(input.pack.items.map((item) => item.id));
@@ -296,6 +305,43 @@ function attributeAssumptions(
 	return { assumptions: [...fromMerged, ...unattributed], problems };
 }
 
+/** 補充建議會以自己的編號加進行前待辦，統整員的待辦不能先用掉這些 id。 */
+function suggestionIdClashes(
+	items: PassedItem[],
+	itinerary: Itinerary,
+): string[] {
+	const reserved = new Set(
+		items.flatMap(({ suggestions }) => suggestions.map(({ id }) => id)),
+	);
+	return itinerary.todos
+		.filter((todo) => reserved.has(todo.id))
+		.map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
+}
+
+/** 補充建議由程式加進行前待辦，不靠統整員轉寫，一條都不會漏。 */
+function withSuggestionTodos(
+	input: PlanInput,
+	items: PassedItem[],
+	itinerary: Itinerary,
+): Itinerary {
+	const todos = items.flatMap(({ itemId, suggestions }) => {
+		const title =
+			input.pack.items.find((item) => item.id === itemId)?.title ?? itemId;
+		return suggestions.map(({ id, text }): Itinerary["todos"][number] => ({
+			id,
+			title: text,
+			detail: `審核員對「${title}」的補充建議，出發前確認`,
+			links: [],
+			provenance: {
+				status: "unconfirmed",
+				sources: [],
+				note: "審核員的補充建議，尚未查證",
+			},
+		}));
+	});
+	return { ...itinerary, todos: [...itinerary.todos, ...todos] };
+}
+
 function uncoveredProblem(requirement: Requirement): string {
 	return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
 }
@@ -322,6 +368,9 @@ function integrationPrompt(
 		.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`)
 		.join("\n");
 	const research = items.map(({ itemId, research }) => ({ itemId, research }));
+	const suggestionIds = items.flatMap(({ suggestions }) =>
+		suggestions.map(({ id }) => id),
+	);
 	const assumptionLines = items
 		.flatMap(({ assumptions }) => assumptions)
 		.map(({ id, text }) => `- [${id}] ${text}`)
@@ -339,6 +388,9 @@ function integrationPrompt(
 					"同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
 					"依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。",
 				].join("\n")
+			: "",
+		suggestionIds.length > 0
+			? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${suggestionIds.join("、")}`
 			: "",
 		unresolved.length > 0
 			? `上次統整未解決的問題：\n${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}`
