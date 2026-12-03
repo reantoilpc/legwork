@@ -57,6 +57,30 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
 
+## 規劃統計
+
+每一種規劃結果（ready 與各種卡住狀態）都附上 `stats`，由引擎在每次派出 agent 時計數，不採用 agent 自行回報的數字：
+
+- `agents`：整次規劃派出的 agent 總數，結果頂層沒有另一個 agent 數欄位；`integrations`：派出統整員的次數。
+- `items`：每個研究項目的 `status`、`totalRounds`、`passedFirstRound`、`agents` 與 `wastedAgents`。撞到上限而中斷的那一輪只算已派出的 agent，一個都沒派出的輪不算。
+  - `totalRounds` 是這次規劃累計研究了幾輪，統整退回重查的輪也算；結果 `items[]`（通過與卡住的項目）的 `rounds` 只算最後一次研究審核迴圈（統整退回時重新計算），兩者不同。
+  - 最終採用的結果：`status` 為 `passed` 的項目最後一輪通過審核的研究。`passedFirstRound` 只在採用的結果來自這次第 1 輪時為 `true`；第 1 輪通過但被統整退回重查的，即使重查後通過也是 `false`。
+  - `wastedAgents`：沒有成為最終採用結果的各輪派出的 agent，包括沒通過審核的輪、通過審核後被統整退回重查的那一輪（研究與審核都算），以及卡住或中斷項目的每一輪。
+- 整次的 `wastedAgents`：各項目的 `wastedAgents`，加上沒產出行程的統整（統整後仍有缺漏或格式不符）。
+- 修正假設時沿用上次結果的項目 `reused` 為 `true`，`totalRounds` 與 `agents` 都是 0，不重複計入上次的花費；沿用的項目若被統整退回重查，就改計這次的研究，`reused` 為 `false`。
+- `information`：ready 時行程中實用資訊、待辦、時間表與雨天備案的 provenance 各狀態筆數（`verified`、`inferred`、`unconfirmed`）；沒有產出行程時為 `null`。
+
+由統計算出的指標（不存進結果）。「項目」只算 `reused` 為 `false` 的：
+
+| 指標                | 算法                                                             | 目標  |
+| ------------------- | ---------------------------------------------------------------- | ----- |
+| 首輪通過率          | `passedFirstRound` 為 `true` 的項目 ÷ 項目數                     | ≥ 50% |
+| 最終通過率          | `status` 為 `passed` 的項目 ÷ 項目數                             | ≥ 90% |
+| 平均輪數            | `status` 為 `passed` 的項目的 `totalRounds` 平均                 | ≤ 2   |
+| 來源覆蓋率          | `information.verified` ÷ `information` 三項合計（只有 ready 有） | ≥ 70% |
+| 每次規劃的 agent 數 | `agents`                                                         | ≤ 30  |
+| 無效花費比例        | `wastedAgents` ÷ `agents`                                        | ≤ 30% |
+
 ## 引擎 skill
 
 `.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。

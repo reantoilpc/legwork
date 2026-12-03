@@ -9,8 +9,8 @@ import {
 	type ItemOutcome,
 	type Limits,
 	type PassedItem,
+	type ResearchOutcome,
 	type ResearchReviewInput,
-	type ResearchReviewResult,
 	ResearchSession,
 	type ResearchTarget,
 	resolveLimits,
@@ -18,6 +18,7 @@ import {
 	type WorkflowRuntime,
 } from "./research-review.js";
 import { assertValidRevision, planRevision, type Revision } from "./revise.js";
+import type { Dispatch, PlanStats } from "./stats.js";
 
 export interface PlanLimits extends Limits {
 	/** 全部項目通過後最多統整幾次（含第一次）。 */
@@ -40,19 +41,20 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
-export type PlanResult =
+/** agent 數只在 stats；每一種結果都附上由引擎計數的統計。 */
+export type PlanResult = PlanOutcome & { stats: PlanStats };
+
+type PlanOutcome =
 	| {
 			status: "ready";
-			agentsUsed: number;
 			itinerary: Itinerary;
 			items: PassedItem[];
 			assumptions: PlanAssumption[];
 	  }
 	/** 研究審核沒有全部通過，或統整後重查的項目卡住、撞到上限時，回這兩種，形狀與研究審核相同。 */
-	| Exclude<ResearchReviewResult, { status: "all-passed" }>
+	| Exclude<ResearchOutcome, { status: "all-passed" }>
 	| {
 			status: "needs-owner-decision";
-			agentsUsed: number;
 			items: PassedItem[];
 			/** 最後一次統整的未解決問題。 */
 			unresolved: UnresolvedProblem[];
@@ -75,17 +77,31 @@ export async function runPlan(
 		? { ...input, requirements: revision.requirements }
 		: input;
 	const session = new ResearchSession(runtime, correctedInput, limits);
-	const researched = session.summarize(
-		revision
-			? revision.merge(await session.research(revision.targets))
-			: await session.research(session.allItems()),
-	);
-	if (researched.status !== "all-passed") return researched;
+	const withStats = (
+		outcome: PlanOutcome,
+		itinerary: Itinerary | null = null,
+	): PlanResult => ({
+		...outcome,
+		stats: session.ledger.stats(outcome.items, itinerary),
+	});
+	const researched = session.summarize(await researchAll());
+	async function researchAll() {
+		if (!revision) return session.research(session.allItems());
+		const merged = revision.merge(await session.research(revision.targets));
+		session.ledger.markReused(merged.reused);
+		return merged.items;
+	}
+	if (researched.status !== "all-passed") return withStats(researched);
 
 	let items = researched.items;
 	let unresolved: UnresolvedProblem[] = [];
 	let lastIntegration: IntegrationResult | null = null;
 	for (let pass = 1; pass <= limits.maxIntegrationPasses; pass++) {
+		const integration: Dispatch = {
+			kind: "integration",
+			agents: 0,
+			succeeded: false,
+		};
 		let output: unknown;
 		try {
 			output = await session.callAgent(
@@ -96,10 +112,11 @@ export async function runPlan(
 					schema: toWorkflowSchema("integration"),
 					effort: "high",
 				},
+				integration,
 			);
 		} catch (error) {
 			if (!(error instanceof AgentLimitReached)) throw error;
-			return session.limitReached(items);
+			return withStats(session.limitReached(items));
 		}
 		const integrated = validate("integration", output);
 		if (!integrated.ok) {
@@ -111,13 +128,16 @@ export async function runPlan(
 		const review = reviewIntegration(correctedInput, items, lastIntegration);
 		if (review.unresolved.length === 0) {
 			runtime.log(`第 ${pass} 次統整完成`);
-			return {
-				status: "ready",
-				agentsUsed: session.agentsUsed,
-				itinerary: lastIntegration.itinerary,
-				items,
-				assumptions: review.assumptions,
-			};
+			integration.succeeded = true;
+			return withStats(
+				{
+					status: "ready",
+					itinerary: lastIntegration.itinerary,
+					items,
+					assumptions: review.assumptions,
+				},
+				lastIntegration.itinerary,
+			);
 		}
 		unresolved = review.unresolved;
 		// 重查後已沒有統整機會驗證，與其多花 agent 不如直接交給擁有者
@@ -135,17 +155,16 @@ export async function runPlan(
 				rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed,
 		);
 		const summary = session.summarize(merged);
-		if (summary.status !== "all-passed") return summary;
+		if (summary.status !== "all-passed") return withStats(summary);
 		items = summary.items;
 	}
 	runtime.log(`統整 ${limits.maxIntegrationPasses} 次仍有缺漏，請擁有者決定`);
-	return {
+	return withStats({
 		status: "needs-owner-decision",
-		agentsUsed: session.agentsUsed,
 		items,
 		unresolved,
 		lastIntegration,
-	};
+	});
 }
 
 function resolvePlanLimits(given: Partial<PlanLimits> = {}): PlanLimits {
