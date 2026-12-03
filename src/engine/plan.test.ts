@@ -407,7 +407,7 @@ describe("假設", () => {
 		expect(prompt).toContain("[attractions-a1] 當天不下雨");
 	});
 
-	it("統整員提示詞要求：需求只差官方沒公布的資訊時，依 provenance 的 unconfirmed 與 note 標待確認，不自己新增沒有來源的行程假設（#78）", async () => {
+	it("統整員提示詞要求：需求只差官方沒公布的資訊時，依 provenance 的 unconfirmed 與 note 標待確認，不自己新增沒有來源的行程假設，assumptionIds 只填合併後的行程假設 id", async () => {
 		const { run, calls } = runtime();
 
 		await run();
@@ -415,6 +415,9 @@ describe("假設", () => {
 		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
 		expect(prompt).toContain("需求只差官方沒公布的資訊");
 		expect(prompt).toContain("不要自己新增沒有來源的 itinerary.assumptions");
+		expect(prompt).toContain(
+			"assumptionIds 填合併後的 itinerary.assumptions id",
+		);
 		expect(prompt).toContain("行程明確違反需求時，仍要寫進 gaps");
 	});
 

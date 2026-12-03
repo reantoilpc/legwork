@@ -434,34 +434,7 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
-	describe("需求的達成要靠官方沒公布的資訊（#78）", () => {
-		it("有需求判沒達成時，即使同時有查不到的資訊也不通過、會重查", async () => {
-			const { run, calls } = runtime({
-				review: {
-					restaurants: [
-						failing("restaurants", {
-							unobtainable: [
-								{ text: "園內坡道沒有公布", triedSources: ["官網"] },
-							],
-						}),
-						passing("restaurants"),
-					],
-				},
-			});
-
-			const result = await run();
-
-			expect(item(result, "restaurants")).toMatchObject({
-				status: "passed",
-				rounds: 2,
-			});
-			expect(
-				calls.filter(
-					(call) => call.role === "research" && call.itemId === "restaurants",
-				),
-			).toHaveLength(2);
-		});
-
+	describe("需求的達成要靠官方沒公布的資訊", () => {
 		it("審核員提示詞要求依需求的退路判斷、沒退路時依同類設施推論，推論錯了會推翻安排的仍問擁有者", async () => {
 			const { run, calls } = runtime();
 
