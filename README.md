@@ -152,7 +152,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 
 ## 依角色選模型
 
-研究員、審核員、統整員可以各用不同模型，每個角色的 `agentType` 與 `effort` 集中在 `src/engine/roles.ts`。Workflow 的 `agent()` 沒有 model 選項，模型由 `agentType` 指向的 `.claude/agents/legwork-*.md` frontmatter 的 `model` 決定。下表是說明，要改模型請改定義檔，不是改表格：
+研究員、審核員、統整員可以各用不同模型（選擇的原則與量測結果見 `docs/model-selection.md`），每個角色的 `agentType` 與 `effort` 集中在 `src/engine/roles.ts`。Workflow 的 `agent()` 沒有 model 選項，模型由 `agentType` 指向的 `.claude/agents/legwork-*.md` frontmatter 的 `model` 決定。下表是說明，要改模型請改定義檔，不是改表格：
 
 | 角色   | agentType            | 模型              | effort |
 | ------ | -------------------- | ----------------- | ------ |
