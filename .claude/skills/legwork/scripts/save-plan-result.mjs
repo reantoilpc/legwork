@@ -6573,11 +6573,11 @@ async function savePlanResult(resultFile2, tripDir2, ops = realOps) {
 }
 var SaveFailed = class extends Error {
   constructor(reason, stranded) {
-    super(reason instanceof Error ? reason.message : String(reason));
-    this.reason = reason;
+    super(reason instanceof Error ? reason.message : String(reason), {
+      cause: reason
+    });
     this.stranded = stranded;
   }
-  reason;
   stranded;
 };
 async function replaceAll(dir, files, ops) {

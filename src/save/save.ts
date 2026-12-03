@@ -43,7 +43,7 @@ export const realOps: FileOps = {
 
 /**
  * 把 Workflow 的規劃結果寫進旅行資料夾：全部驗證通過才寫，任何一項不合格就一個檔案都不寫；
- * 寫入中途失敗也不留下新舊混雜，原有檔案維持原樣。
+ * 寫入中途失敗時還原舊檔；連還原都失敗才會留下新舊混雜，這時 SaveFailed.stranded 列出舊內容所在的備份檔。
  * ready 以外的狀態不寫也不刪 itinerary.json，保留上一版行程。
  */
 export async function savePlanResult(
@@ -95,10 +95,12 @@ export async function savePlanResult(
 /** 寫檔失敗；stranded 是沒能還原、舊內容還留在裡面的備份檔，空陣列代表原有檔案維持原樣。 */
 export class SaveFailed extends Error {
 	constructor(
-		readonly reason: unknown,
+		reason: unknown,
 		readonly stranded: string[],
 	) {
-		super(reason instanceof Error ? reason.message : String(reason));
+		super(reason instanceof Error ? reason.message : String(reason), {
+			cause: reason,
+		});
 	}
 }
 
