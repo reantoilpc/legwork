@@ -1,5 +1,12 @@
 import type { PlanAssumption } from "../contracts/assumption.js";
-import { toWorkflowSchema, validate } from "../contracts/index.js";
+import {
+	type ContractIssue,
+	formatIssue,
+	formatIssueList,
+	toWorkflowSchema,
+	type ValidationResult,
+	validate,
+} from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { Itinerary } from "../contracts/itinerary.js";
 import type {
@@ -84,8 +91,6 @@ type PlanOutcome =
 			lastIntegration: IntegrationResult | null;
 	  };
 
-const invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
-
 export async function runPlan(
 	runtime: WorkflowRuntime,
 	input: PlanInput,
@@ -131,27 +136,43 @@ export async function runPlan(
 			kind: "integration",
 			agents: 0,
 			succeeded: false,
+			rejectedAgents: 0,
 		};
-		let output: unknown;
-		try {
-			output = await session.callAgent(
-				integrationPrompt(correctedInput, items, unresolved),
+		const prompt = integrationPrompt(correctedInput, items, unresolved);
+		const callIntegrator = (text: string, label: string) =>
+			session.callAgent(
+				text,
 				{
-					label: `統整：第 ${pass} 次`,
+					label,
 					phase: "Integrate",
 					schema: toWorkflowSchema("integration"),
 					...roles.integrate,
 				},
 				integration,
 			);
+		let integrated: ValidationResult<"integration">;
+		try {
+			const output = await callIntegrator(prompt, `統整：第 ${pass} 次`);
+			integrated = validate("integration", output);
+			// 格式不合格時最多修正 1 次，不佔用 maxIntegrationPasses
+			if (!integrated.ok) {
+				integration.rejectedAgents++;
+				const fixed = await callIntegrator(
+					formatCorrectionPrompt(prompt, output, integrated.issues),
+					`統整：第 ${pass} 次格式修正`,
+				);
+				integrated = validate("integration", fixed);
+			}
 		} catch (error) {
 			if (!(error instanceof AgentLimitReached)) throw error;
 			return withStats(session.limitReached(items));
 		}
-		const integrated = validate("integration", output);
 		if (!integrated.ok) {
 			lastIntegration = null;
-			unresolved = [{ itemId: "*", problem: invalidIntegrationProblem }];
+			unresolved = integrated.issues.map((issue) => ({
+				itemId: "*",
+				problem: `統整員回傳的結果不符合格式：${formatIssue(issue)}`,
+			}));
 			continue;
 		}
 		lastIntegration = integrated.value;
@@ -201,6 +222,19 @@ export async function runPlan(
 		unresolved,
 		lastIntegration,
 	});
+}
+
+function formatCorrectionPrompt(
+	prompt: string,
+	previous: unknown,
+	issues: ContractIssue[],
+): string {
+	return [
+		prompt,
+		`你上一次回傳的統整結果不符合格式：\n${JSON.stringify(previous ?? null)}`,
+		`驗證錯誤（欄位路徑：訊息）：\n${formatIssueList(issues)}`,
+		"請只修正上述錯誤、其餘內容不要改，並回傳完整的統整結果。",
+	].join("\n\n");
 }
 
 function resolvePlanLimits(given: Partial<PlanLimits> = {}): PlanLimits {

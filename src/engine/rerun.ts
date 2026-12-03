@@ -1,5 +1,5 @@
 import { duplicateMessage } from "../contracts/common.js";
-import type { ContractIssue } from "../contracts/index.js";
+import { type ContractIssue, formatIssueList } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type {
 	ItemOutcome,
@@ -59,8 +59,6 @@ export function passedItemIssues(
 /** what 例如「接續規劃」，丟出的錯誤一次列出全部問題。 */
 export function assertNoIssues(what: string, issues: ContractIssue[]): void {
 	if (issues.length > 0) {
-		throw new Error(
-			`${what}的輸入不合格：\n${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`,
-		);
+		throw new Error(`${what}的輸入不合格：\n${formatIssueList(issues)}`);
 	}
 }

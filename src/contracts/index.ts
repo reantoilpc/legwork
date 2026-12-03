@@ -28,6 +28,15 @@ export interface ContractIssue {
 	message: string;
 }
 
+/** 單一問題的「欄位路徑：訊息」，根層級以（根層級）表示。 */
+export function formatIssue(issue: ContractIssue): string {
+	return `${issue.path === "" ? "（根層級）" : issue.path}：${issue.message}`;
+}
+
+export function formatIssueList(issues: ContractIssue[]): string {
+	return issues.map((issue) => `- ${formatIssue(issue)}`).join("\n");
+}
+
 export type ValidationResult<K extends ContractKind> =
 	| { ok: true; value: ContractOf<K> }
 	| { ok: false; issues: ContractIssue[] };

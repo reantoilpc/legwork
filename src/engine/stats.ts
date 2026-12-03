@@ -5,7 +5,13 @@ import type { ItemOutcome, StopReason } from "./research-review.js";
 /** 派出 agent 的歸屬：某項目的一輪研究審核，或一次統整。 */
 export type Dispatch =
 	| { kind: "round"; itemId: string; agents: number }
-	| { kind: "integration"; agents: number; succeeded: boolean };
+	| {
+			kind: "integration";
+			agents: number;
+			succeeded: boolean;
+			/** 回傳格式不合格而被請求修正的 agent 數；統整成功時只有這些算浪費。 */
+			rejectedAgents: number;
+	  };
 
 export interface ItemStats {
 	itemId: string;
@@ -75,14 +81,11 @@ export class DispatchLedger {
 		const integrations = this.dispatches.filter(
 			(dispatch) => dispatch.kind === "integration",
 		);
-		const failedIntegrations = integrations.filter(
-			(integration) => !integration.succeeded,
-		);
 		return {
 			agents: this.agents,
 			wastedAgents:
 				sum(items.map((item) => item.wastedAgents)) +
-				sum(failedIntegrations.map((integration) => integration.agents)),
+				sum(integrations.map(wastedByIntegration)),
 			integrations: integrations.length,
 			items,
 			information: itinerary && countInformation(itinerary),
@@ -114,6 +117,14 @@ export class DispatchLedger {
 			stopReason: outcome.status === "stuck" ? outcome.stopReason : null,
 		};
 	}
+}
+
+function wastedByIntegration(
+	integration: Extract<Dispatch, { kind: "integration" }>,
+): number {
+	return integration.succeeded
+		? integration.rejectedAgents
+		: integration.agents;
 }
 
 function countIssues(verdict: ReviewVerdict | null): IssueCounts | null {

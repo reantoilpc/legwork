@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type ContractIssue, validate } from "../contracts/index.js";
+import { formatIssueList, validate } from "../contracts/index.js";
 import { renderSite } from "./render.js";
 
 /**
@@ -14,7 +14,7 @@ export async function buildSite(
 	const result = validate("itinerary", await readJson(itineraryFile));
 	if (!result.ok) {
 		throw new Error(
-			`${itineraryFile} 不符合行程資料格式：\n${result.issues.map(formatIssue).join("\n")}`,
+			`${itineraryFile} 不符合行程資料格式：\n${formatIssueList(result.issues)}`,
 		);
 	}
 
@@ -38,8 +38,4 @@ async function readJson(file: string): Promise<unknown> {
 			`${file} 不是有效的 JSON：${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
-}
-
-function formatIssue(issue: ContractIssue): string {
-	return `- ${issue.path || "（根層級）"}：${issue.message}`;
 }

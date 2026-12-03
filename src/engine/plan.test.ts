@@ -261,7 +261,7 @@ function expectBalanced(result: PlanResult, calls: Call[]) {
 	const { stats } = result;
 	expect(
 		stats.items.reduce((total, item) => total + item.agents, 0) +
-			stats.integrations,
+			count(calls, "integrate"),
 	).toBe(stats.agents);
 	expect(stats.agents).toBe(calls.length);
 }
@@ -1532,28 +1532,118 @@ describe("統整次數上限", () => {
 });
 
 describe("統整員沒有回傳合格結果", () => {
-	it("沒回傳或格式不符時用掉一次統整，下一次合格就回傳行程", async () => {
-		const { run, calls } = runtime({
-			integrate: [undefined, integration()],
+	// 缺 gaps 與 assumptionSources：驗證錯誤的欄位路徑固定
+	const malformed = { itinerary, coveredRequirementIds: [] };
+
+	it("格式不符時，同一次統整附上錯誤與上次結果請統整員修正，修正後合格就回傳行程", async () => {
+		const { run, calls } = runtime({ integrate: [malformed, integration()] });
+
+		const result = expectStatus(await run(), "ready");
+
+		const [first, fix] = calls.filter((call) => call.role === "integrate");
+		expect(fix?.prompt).toContain(first?.prompt);
+		expect(fix?.prompt).toContain(
+			"- gaps：Invalid input: expected array, received undefined",
+		);
+		expect(fix?.prompt).toContain(
+			"- assumptionSources：Invalid input: expected array, received undefined",
+		);
+		expect(fix?.prompt).toContain(JSON.stringify(malformed));
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research")).toBe(3);
+		expect(result.stats).toMatchObject({
+			agents: 8,
+			wastedAgents: 1,
+			integrations: 1,
 		});
+		expectBalanced(result, calls);
+	});
+
+	it("沒回傳結果時同樣請統整員修正，提示標明根層級與上次回傳的 null", async () => {
+		const { run, calls } = runtime({ integrate: [undefined, integration()] });
 
 		expectStatus(await run(), "ready");
 
+		const fix = calls.filter((call) => call.role === "integrate")[1];
+		expect(fix?.prompt).toContain(
+			"- （根層級）：Invalid input: expected object, received undefined",
+		);
+		expect(fix?.prompt).toContain("null");
 		expect(count(calls, "integrate")).toBe(2);
-		expect(count(calls, "research")).toBe(3);
 	});
 
-	it("每次都不合格時，需要擁有者決定，未解決問題說明統整員沒有回傳合格結果", async () => {
-		const { run } = runtime({
-			integrate: [{ itinerary, coveredRequirementIds: [] }],
+	it("修正後仍不合格，未解決問題逐條列出驗證錯誤，兩次呼叫都算浪費", async () => {
+		const { run, calls } = runtime({ integrate: [malformed, malformed] });
+
+		const result = expectStatus(
+			await run({ limits: { maxIntegrationPasses: 1 } }),
+			"needs-owner-decision",
+		);
+
+		expect(result.unresolved.length).toBeGreaterThanOrEqual(2);
+		for (const problem of result.unresolved) {
+			expect(problem.itemId).toBe("*");
+			expect(problem.problem).toMatch(/^統整員回傳的結果不符合格式：/);
+		}
+		expect(result.unresolved.map((u) => u.problem)).toContain(
+			"統整員回傳的結果不符合格式：gaps：Invalid input: expected array, received undefined",
+		);
+		expect(result.lastIntegration).toBeNull();
+		expect(count(calls, "integrate")).toBe(2);
+		expect(result.stats).toMatchObject({
+			agents: 8,
+			wastedAgents: 2,
+			integrations: 1,
+		});
+		expectBalanced(result, calls);
+	});
+
+	it("第一次統整修正後仍不合格時，第二次統整的提示帶著具體錯誤", async () => {
+		const { run, calls } = runtime({
+			integrate: [malformed, malformed, integration()],
 		});
 
-		const result = expectStatus(await run(), "needs-owner-decision");
+		const result = expectStatus(await run(), "ready");
 
-		expect(result.unresolved).toEqual([
-			{ itemId: "*", problem: "統整員沒有回傳符合格式的統整結果" },
-		]);
-		expect(result.lastIntegration).toBeNull();
+		const integrators = calls.filter((call) => call.role === "integrate");
+		expect(integrators).toHaveLength(3);
+		expect(integrators[2]?.prompt).toContain(
+			"統整員回傳的結果不符合格式：gaps",
+		);
+		expect(result.stats).toMatchObject({
+			agents: 9,
+			wastedAgents: 2,
+			integrations: 2,
+		});
+		expectBalanced(result, calls);
+	});
+
+	it("格式修正不佔用統整次數，最後一次統整修正後合格仍可回傳行程", async () => {
+		const { run, calls } = runtime({ integrate: [malformed, integration()] });
+
+		const result = expectStatus(
+			await run({ limits: { maxIntegrationPasses: 1 } }),
+			"ready",
+		);
+
+		expect(result.stats.integrations).toBe(1);
+		expect(count(calls, "integrate")).toBe(2);
+	});
+
+	it("修正時 agent 用完就照常停下，項目維持通過", async () => {
+		const { run, calls } = runtime({ integrate: [malformed, integration()] });
+
+		// 研究與審核共 6 個，第 7 個是統整，第 8 個（格式修正）超過上限
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 7 } }),
+			"agent-limit-reached",
+		);
+
+		expect(count(calls, "integrate")).toBe(1);
+		expect(result.stats.agents).toBe(7);
+		expect(result.stats.integrations).toBe(1);
+		expect(result.stats.wastedAgents).toBe(1);
+		expectBalanced(result, calls);
 	});
 });
 
@@ -2047,8 +2137,13 @@ describe("規劃統計", () => {
 		expectBalanced(result, calls);
 	});
 
-	it("統整員沒回傳合格結果時，那次統整算無效花費", async () => {
-		const { run, calls } = runtime({ integrate: [null, integration()] });
+	it("統整有缺漏（gaps）而失敗的那次統整，算無效花費", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "*", problem: "動線衝突" }] }),
+				integration(),
+			],
+		});
 
 		const result = expectStatus(await run(), "ready");
 
