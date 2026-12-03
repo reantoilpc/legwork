@@ -7478,7 +7478,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     maxIntegrationPasses: 2
   };
   var resumeWithRevisionMessage = "resume 不能與 revise 同時使用：先接續卡住的規劃，拿到 ready 結果後再修正假設";
-  var invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
+  var maxFormatFixesPerIntegration = 1;
   async function runPlan(runtime, input) {
     const limits = resolvePlanLimits(input.limits);
     if (input.resume && input.revise) throw new Error(resumeWithRevisionMessage);
@@ -7512,26 +7512,38 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         agents: 0,
         succeeded: false
       };
-      let output;
+      const prompt = integrationPrompt(correctedInput, items, unresolved);
+      const callIntegrator = (text, label) => session.callAgent(
+        text,
+        {
+          label,
+          phase: "Integrate",
+          schema: toWorkflowSchema("integration"),
+          ...roles.integrate
+        },
+        integration
+      );
+      let integrated;
       try {
-        output = await session.callAgent(
-          integrationPrompt(correctedInput, items, unresolved),
-          {
-            label: `統整：第 ${pass} 次`,
-            phase: "Integrate",
-            schema: toWorkflowSchema("integration"),
-            ...roles.integrate
-          },
-          integration
-        );
+        let output = await callIntegrator(prompt, `統整：第 ${pass} 次`);
+        integrated = validate2("integration", output);
+        for (let fix = 1; !integrated.ok && fix <= maxFormatFixesPerIntegration; fix++) {
+          output = await callIntegrator(
+            formatFixPrompt(prompt, output, integrated.issues),
+            `統整：第 ${pass} 次格式修正`
+          );
+          integrated = validate2("integration", output);
+        }
       } catch (error2) {
         if (!(error2 instanceof AgentLimitReached)) throw error2;
         return withStats(session.limitReached(items));
       }
-      const integrated = validate2("integration", output);
       if (!integrated.ok) {
         lastIntegration = null;
-        unresolved = [{ itemId: "*", problem: invalidIntegrationProblem }];
+        unresolved = integrated.issues.map((issue2) => ({
+          itemId: "*",
+          problem: `統整員回傳的結果不符合格式：${issuePath(issue2)}：${issue2.message}`
+        }));
         continue;
       }
       lastIntegration = integrated.value;
@@ -7578,6 +7590,19 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       unresolved,
       lastIntegration
     });
+  }
+  function issuePath(issue2) {
+    return issue2.path === "" ? "（根層級）" : issue2.path;
+  }
+  function formatFixPrompt(prompt, previous, issues) {
+    return [
+      prompt,
+      `你上一次回傳的統整結果不符合格式：
+${JSON.stringify(previous ?? null)}`,
+      `驗證錯誤（欄位路徑：訊息）：
+${issues.map((issue2) => `- ${issuePath(issue2)}：${issue2.message}`).join("\n")}`,
+      "請只修正上述錯誤、其餘內容不要改，並回傳完整的統整結果。"
+    ].join("\n\n");
   }
   function resolvePlanLimits(given = {}) {
     return {
