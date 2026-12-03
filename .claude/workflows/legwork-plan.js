@@ -7534,7 +7534,7 @@ ${formatIssueList(issues)}`);
         if (!integrated.ok) {
           integration.rejectedAgents++;
           const fixed = await callIntegrator(
-            formatFixPrompt(prompt, output, integrated.issues),
+            formatCorrectionPrompt(prompt, output, integrated.issues),
             `統整：第 ${pass} 次格式修正`
           );
           integrated = validate2("integration", fixed);
@@ -7596,7 +7596,7 @@ ${formatIssueList(issues)}`);
       lastIntegration
     });
   }
-  function formatFixPrompt(prompt, previous, issues) {
+  function formatCorrectionPrompt(prompt, previous, issues) {
     return [
       prompt,
       `你上一次回傳的統整結果不符合格式：

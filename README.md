@@ -93,7 +93,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
   - `wastedAgents`：沒有成為最終採用結果的各輪派出的 agent，包括沒通過審核的輪、通過審核後被統整退回重查的那一輪（研究與審核都算），以及卡住或中斷項目的每一輪。
   - `issues`：項目最後一份審核結果的各級問題條數，沒拿到合格審核結果時為 `null`（見下方「審核問題分級」）。沿用的項目記上次的審核結果。
   - `stopReason`：卡住的項目為什麼停下來，值同結果 `stuck[]` 的 `stopReason`（見下方「停止重查」）；`no-progress` 就是提早停。其他狀態為 `null`。
-- 整次的 `wastedAgents`：各項目的 `wastedAgents`，加上沒產出行程的統整（統整後仍有缺漏或格式不符，該次統整的格式修正 agent 一併計入），以及格式修正成功的統整裡第一次格式不合格的 agent（見下方「統整格式修正」）。
+- 整次的 `wastedAgents`：各項目的 `wastedAgents`，加上統整的無效花費：沒產出行程的統整（統整後仍有缺漏或格式不符）全部算，格式修正的算法見下方「統整格式修正」。
 - 修正假設或接續規劃時沿用上次結果的項目 `reused` 為 `true`，`totalRounds` 與 `agents` 都是 0，不重複計入上次的花費；沿用的項目若被統整退回重查，就改計這次的研究，`reused` 為 `false`。
 - `information`：ready 時行程中實用資訊、待辦、時間表與雨天備案的 provenance 各狀態筆數（`verified`、`inferred`、`unconfirmed`）；沒有產出行程時為 `null`。
 

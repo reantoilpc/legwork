@@ -1642,6 +1642,7 @@ describe("統整員沒有回傳合格結果", () => {
 		expect(count(calls, "integrate")).toBe(1);
 		expect(result.stats.agents).toBe(7);
 		expect(result.stats.integrations).toBe(1);
+		expect(result.stats.wastedAgents).toBe(1);
 		expectBalanced(result, calls);
 	});
 });

@@ -158,7 +158,7 @@ export async function runPlan(
 			if (!integrated.ok) {
 				integration.rejectedAgents++;
 				const fixed = await callIntegrator(
-					formatFixPrompt(prompt, output, integrated.issues),
+					formatCorrectionPrompt(prompt, output, integrated.issues),
 					`統整：第 ${pass} 次格式修正`,
 				);
 				integrated = validate("integration", fixed);
@@ -224,7 +224,7 @@ export async function runPlan(
 	});
 }
 
-function formatFixPrompt(
+function formatCorrectionPrompt(
 	prompt: string,
 	previous: unknown,
 	issues: ContractIssue[],
