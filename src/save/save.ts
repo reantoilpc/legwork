@@ -35,7 +35,7 @@ export interface FileOps {
 	rm: (path: string) => Promise<void>;
 }
 
-const realOps: FileOps = {
+export const realOps: FileOps = {
 	writeFile: (path, data) => writeFile(path, data),
 	rename,
 	rm: (path) => rm(path, { force: true }),
@@ -92,9 +92,19 @@ export async function savePlanResult(
 	return { ok: true, status, written: names };
 }
 
+/** 寫檔失敗；stranded 是沒能還原、舊內容還留在裡面的備份檔，空陣列代表原有檔案維持原樣。 */
+export class SaveFailed extends Error {
+	constructor(
+		readonly reason: unknown,
+		readonly stranded: string[],
+	) {
+		super(reason instanceof Error ? reason.message : String(reason));
+	}
+}
+
 /**
  * 全有或全無：先把所有內容寫成同資料夾的暫存檔，全部成功才逐一換上；
- * 換檔途中失敗就把已換上的還原成舊檔，任何失敗都清掉暫存檔與備份。
+ * 換檔途中失敗就把已換上的還原成舊檔，任何失敗都清掉暫存檔。
  */
 async function replaceAll(
 	dir: string,
@@ -110,7 +120,8 @@ async function replaceAll(
 	const tempOf = (name: string) => join(dir, `.${name}.${process.pid}.tmp`);
 	const backupOf = (name: string) => join(dir, `.${name}.${process.pid}.bak`);
 	const temps: string[] = [];
-	const backups: { name: string; replaced: boolean }[] = [];
+	// 只依這次真的做過的備份還原，同名的備份檔可能是上次中斷留下的過期內容
+	const swaps: { name: string; backedUp: boolean; replaced: boolean }[] = [];
 	try {
 		for (const { name, text } of files) {
 			temps.push(tempOf(name));
@@ -118,25 +129,29 @@ async function replaceAll(
 		}
 		for (const { name } of files) {
 			const target = join(dir, name);
-			const hadOld = await exists(target);
-			const entry = { name, replaced: false };
-			backups.push(entry);
-			if (hadOld) await ops.rename(target, backupOf(name));
+			const swap = { name, backedUp: false, replaced: false };
+			swaps.push(swap);
+			if (await exists(target)) {
+				await ops.rename(target, backupOf(name));
+				swap.backedUp = true;
+			}
 			await ops.rename(tempOf(name), target);
-			entry.replaced = true;
+			swap.replaced = true;
 		}
 	} catch (error) {
-		for (const { name, replaced } of backups.reverse()) {
+		const stranded: string[] = [];
+		for (const { name, backedUp, replaced } of swaps.reverse()) {
 			const target = join(dir, name);
-			const hasBackup = await exists(backupOf(name));
-			if (hasBackup) {
-				await ops.rm(target).catch(() => {});
-				await ops.rename(backupOf(name), target).catch(() => {});
+			if (backedUp) {
+				// rename 會直接蓋掉已換上的新檔，不必先刪
+				await ops
+					.rename(backupOf(name), target)
+					.catch(() => stranded.push(backupOf(name)));
 			} else if (replaced) {
 				await ops.rm(target).catch(() => {});
 			}
 		}
-		throw error;
+		throw new SaveFailed(error, stranded);
 	} finally {
 		await Promise.all(temps.map((path) => ops.rm(path).catch(() => {})));
 	}

@@ -6571,6 +6571,15 @@ async function savePlanResult(resultFile2, tripDir2, ops = realOps) {
   );
   return { ok: true, status, written: names };
 }
+var SaveFailed = class extends Error {
+  constructor(reason, stranded) {
+    super(reason instanceof Error ? reason.message : String(reason));
+    this.reason = reason;
+    this.stranded = stranded;
+  }
+  reason;
+  stranded;
+};
 async function replaceAll(dir, files, ops) {
   for (const { name } of files) {
     const existing = await lstat(join(dir, name)).catch(() => void 0);
@@ -6581,7 +6590,7 @@ async function replaceAll(dir, files, ops) {
   const tempOf = (name) => join(dir, `.${name}.${process.pid}.tmp`);
   const backupOf = (name) => join(dir, `.${name}.${process.pid}.bak`);
   const temps = [];
-  const backups = [];
+  const swaps = [];
   try {
     for (const { name, text } of files) {
       temps.push(tempOf(name));
@@ -6589,28 +6598,27 @@ async function replaceAll(dir, files, ops) {
     }
     for (const { name } of files) {
       const target = join(dir, name);
-      const hadOld = await exists(target);
-      const entry = { name, replaced: false };
-      backups.push(entry);
-      if (hadOld) await ops.rename(target, backupOf(name));
+      const swap = { name, backedUp: false, replaced: false };
+      swaps.push(swap);
+      if (await exists(target)) {
+        await ops.rename(target, backupOf(name));
+        swap.backedUp = true;
+      }
       await ops.rename(tempOf(name), target);
-      entry.replaced = true;
+      swap.replaced = true;
     }
   } catch (error2) {
-    for (const { name, replaced } of backups.reverse()) {
+    const stranded = [];
+    for (const { name, backedUp, replaced } of swaps.reverse()) {
       const target = join(dir, name);
-      const hasBackup = await exists(backupOf(name));
-      if (hasBackup) {
-        await ops.rm(target).catch(() => {
-        });
-        await ops.rename(backupOf(name), target).catch(() => {
-        });
+      if (backedUp) {
+        await ops.rename(backupOf(name), target).catch(() => stranded.push(backupOf(name)));
       } else if (replaced) {
         await ops.rm(target).catch(() => {
         });
       }
     }
-    throw error2;
+    throw new SaveFailed(error2, stranded);
   } finally {
     await Promise.all(temps.map((path) => ops.rm(path).catch(() => {
     })));
@@ -6669,7 +6677,13 @@ if (!resultFile || !tripDir || rest.length > 0) {
     }
   } catch (error2) {
     const reason = error2 instanceof Error ? error2.message : String(error2);
-    console.error(`寫檔失敗，原有檔案維持原樣：${reason}`);
+    const stranded = error2 instanceof SaveFailed ? error2.stranded : [];
+    if (stranded.length === 0) {
+      console.error(`寫檔失敗，原有檔案維持原樣：${reason}`);
+    } else {
+      console.error(`寫檔失敗，以下舊檔沒能還原，原內容在備份檔：${reason}`);
+      for (const path of stranded) console.error(`- ${path}`);
+    }
     process.exitCode = 1;
   }
 }

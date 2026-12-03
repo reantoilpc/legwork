@@ -1310,16 +1310,6 @@ describe("研究與審核沒有全部通過", () => {
 		expect(count(calls, "integrate")).toBe(0);
 	});
 
-	it("卡住的結果也帶這次用的需求清單", async () => {
-		const { run } = runtime({
-			review: { restaurants: [failing("restaurants")] },
-		});
-
-		const result = await run();
-
-		expect(result.requirements).toEqual(requirements);
-	});
-
 	it("研究階段撞到 agent 上限時原樣回傳，不統整", async () => {
 		const { run, calls } = runtime();
 

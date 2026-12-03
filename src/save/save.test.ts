@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSaveScript, saveScriptFile } from "./build.js";
-import { type FileOps, savePlanResult } from "./save.js";
+import { type FileOps, realOps, SaveFailed, savePlanResult } from "./save.js";
 
 const fixtures = join(import.meta.dirname, "../../fixtures/contracts");
 
@@ -189,24 +189,18 @@ describe("把規劃結果寫進旅行資料夾", () => {
 			}
 		}
 
-		const real: FileOps = {
-			writeFile: (path, data) => writeFile(path, data),
-			rename,
-			rm: (path) => rm(path, { force: true }),
-		};
-
-		/** 第 n 次呼叫（從 1 起算）丟出錯誤，其餘照常。 */
+		/** 列出的第幾次呼叫（從 1 起算）丟出錯誤，其餘照常。 */
 		function failOnNth<K extends "writeFile" | "rename">(
 			key: K,
-			nth: number,
+			...nths: number[]
 		): FileOps {
 			let calls = 0;
-			const original = real[key] as (...args: string[]) => Promise<void>;
+			const original = realOps[key] as (...args: string[]) => Promise<void>;
 			return {
-				...real,
+				...realOps,
 				[key]: async (...args: string[]) => {
 					calls += 1;
-					if (calls === nth) throw new Error("模擬寫入失敗");
+					if (nths.includes(calls)) throw new Error("模擬寫入失敗");
 					return original(...args);
 				},
 			};
@@ -245,6 +239,38 @@ describe("把規劃結果寫進旅行資料夾", () => {
 			).rejects.toThrow("模擬寫入失敗");
 
 			await expectUntouched();
+		});
+
+		it("換檔失敗後還原舊檔也失敗時，錯誤指出舊內容所在的備份檔，不宣稱原樣", async () => {
+			await seedOldFiles();
+			await writeResultFile(wrapped(await readyResult()));
+
+			// 第 4 次 rename 換上第二個檔案失敗；還原時倒序，第 6 次是把 plan-result.json 的備份換回去
+			const error = await savePlanResult(
+				resultFile,
+				tripDir,
+				failOnNth("rename", 4, 6),
+			).catch((caught: unknown) => caught);
+
+			expect(error).toBeInstanceOf(SaveFailed);
+			const backup = join(tripDir, `.plan-result.json.${process.pid}.bak`);
+			expect((error as SaveFailed).stranded).toEqual([backup]);
+			expect(await readFile(backup, "utf8")).toBe("舊的完整結果");
+		});
+
+		it("同名的備份檔是上次留下的、這次備份就失敗時，不拿過期的備份蓋掉舊檔", async () => {
+			await seedOldFiles();
+			const stale = join(tripDir, `.plan-result.json.${process.pid}.bak`);
+			await writeFile(stale, "過期的備份");
+			await writeResultFile(wrapped(await readyResult()));
+
+			// 第 1 次 rename 是把 plan-result.json 備份起來
+			await expect(
+				savePlanResult(resultFile, tripDir, failOnNth("rename", 1)),
+			).rejects.toThrow("模擬寫入失敗");
+
+			expect(await readText("plan-result.json")).toBe("舊的完整結果");
+			expect(await readText("itinerary.json")).toBe(oldFiles["itinerary.json"]);
 		});
 
 		it("目標路徑上已有同名資料夾時丟出錯誤，舊檔原封不動，也沒有暫存檔", async () => {

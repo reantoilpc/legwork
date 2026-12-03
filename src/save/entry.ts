@@ -1,4 +1,4 @@
-import { savePlanResult } from "./save.js";
+import { SaveFailed, savePlanResult } from "./save.js";
 
 const usage = "用法：node save-plan-result.mjs <Workflow 結果檔> <旅行資料夾>";
 
@@ -20,7 +20,13 @@ if (!resultFile || !tripDir || rest.length > 0) {
 		}
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		console.error(`寫檔失敗，原有檔案維持原樣：${reason}`);
+		const stranded = error instanceof SaveFailed ? error.stranded : [];
+		if (stranded.length === 0) {
+			console.error(`寫檔失敗，原有檔案維持原樣：${reason}`);
+		} else {
+			console.error(`寫檔失敗，以下舊檔沒能還原，原內容在備份檔：${reason}`);
+			for (const path of stranded) console.error(`- ${path}`);
+		}
 		process.exitCode = 1;
 	}
 }

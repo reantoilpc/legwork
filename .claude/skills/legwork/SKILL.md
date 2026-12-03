@@ -128,7 +128,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 	node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <旅行資料夾>
 	```
 
-	腳本寫入 `plan-result.json`（完整結果，之後修正假設要用）、`requirements.json`（這次用的需求清單）與 `itinerary.json`。寫入是全有或全無：結果不合格或寫入途中失敗時，結束碼非 0，資料夾裡原有的檔案維持原樣、不留暫存檔。把 stderr 列出的問題原樣告訴擁有者並停止，不要自己補寫。
+	腳本寫入 `plan-result.json`（完整結果，之後修正假設要用）、`requirements.json`（這次用的需求清單）與 `itinerary.json`。寫入是全有或全無：結果不合格或寫入途中失敗時，結束碼非 0，資料夾裡原有的檔案維持原樣、不留暫存檔。唯一的例外是還原舊檔也失敗，這時 stderr 會列出舊內容所在的備份檔（`.<檔名>.<數字>.bak`）：不要 commit 這個資料夾，請擁有者處理。把 stderr 列出的問題原樣告訴擁有者並停止，不要自己補寫。
 
 	**這個指令要單獨執行**，不要在後面接 `;`、`&&`、`|`、`echo`、`ls` 等其他指令，否則不符合權限規則，無人值守時會被拒絕。
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
