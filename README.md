@@ -24,6 +24,7 @@ npm ci
 | `npm run format`         | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
 | `npm run typecheck`      | 以 TypeScript（strict）做型別檢查             |
 | `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
+| `npm run build:site`     | 由行程資料建置靜態行程網站                    |
 
 Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
 
@@ -55,6 +56,41 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
+
+## 引擎 skill
+
+`.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
+
+- 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。
+
+## 行程網站
+
+由一份行程資料（`itinerary` 格式）建置靜態網頁，不需要 JavaScript 就能完整閱讀：
+
+```bash
+npm run build:site -- <行程資料.json> <輸出目錄>
+# 例如
+npm run build:site -- fixtures/contracts/itinerary/valid/tokyo-family.json dist/site
+```
+
+- 目前只產生首頁 `index.html`，逐日列出每個時間軸項目。
+- 行程資料不合格時以結束碼 1 失敗，列出每個欄位路徑與原因，且不寫入任何檔案；缺少參數時以結束碼 2 印出用法。
+- 程式在 `src/site/`：`render.ts` 的 `renderSite` 決定網站有哪些頁面，新增每日頁、實用資訊頁時在這裡加；組 HTML 一律用 `html.ts` 的 `html` 樣板標籤，插入的文字會自動跳脫。
+- 建置指令會先用 esbuild 在記憶體中打包 `src/site/build.ts` 再執行，因為 Node 的型別剝除無法把 `./x.js` 的 import 對應到 `.ts` 原始檔。
+
+## 天氣更新
+
+`src/weather/` 更新行程資料每一天的 `weather` 欄位，資料來源是 Open-Meteo（免 key，限非商業用途）：
+
+- `updateWeather(itinerary, { now, source })`：以目的地時區（`trip.destination.timeZone`）計算今天；今天起 16 天內（含今天）寫入每日預報，之後的日子寫入最近 10 個已有歷史資料年份的同日平均（最高溫、最低溫、降雨量）；只平均溫度有值的年份，`summary` 寫出實際用到的年數與年份範圍（例如「近 7 年（2018–2025）同日平均」），沒有任何年份有值的日子不寫入。今天以前的日子保留原資料。
+- 回傳 `status`：
+  - `updated`：至少一天已更新；部分日子沒更新時原因列在 `problems`。
+  - `failed`：沒有任何一天更新（例如預報與歷史來源都失敗），原樣回傳，原因列在 `problems`。排程以此判斷這次更新整個失敗。
+  - `trip-ended`：目的地今天已過結束日，原樣回傳。
+  - `no-coordinates`：目的地沒有座標，無法查詢。
+- `problems` 列出沒能更新的日子或來源與原因，那些日子保留上一次的資料。更新後的資料不符合 itinerary 契約時整份不寫入，狀態為 `failed`。
+- `createOpenMeteoSource({ fetch, now })`：以 Node 的 `fetch` 呼叫 forecast API 與 historical archive API。自動測試只用假時鐘與假來源，不連網路；每日排程另見 #33。
 
 ## 持續整合
 

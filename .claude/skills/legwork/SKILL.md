@@ -1,0 +1,103 @@
+---
+name: legwork
+description: Legwork 規劃引擎。擁有者在資料 repo 說「我要規劃一趟旅行」「幫我排行程」或輸入 /legwork 時使用：分輪追問需求、產出需求清單請擁有者確認，確認後以名稱執行 Workflow `legwork-plan`，把結果寫進該趟旅行的資料夾並 commit。
+---
+
+# Legwork 規劃引擎
+
+你在擁有者的**私有資料 repo** 裡工作。流程固定為：追問 → 需求清單 → 擁有者確認 → Workflow → 寫檔與 commit。研究、審核、統整只能交給 Workflow `legwork-plan`，你自己不做研究、不排行程。
+
+整個流程對擁有者說的話、需求清單的文字與 commit 訊息一律用繁體中文（臺灣）；地點名稱並列當地原名。
+
+## 0. 開始前檢查
+
+- 確認目前目錄是 git repo，且有 `.claude/workflows/legwork-plan.js`。
+- 確認你有 Workflow 工具。
+- 確認 `.claude/settings.json` 的 `permissions.allow` 含 `WebSearch` 與 `WebFetch`。Workflow 裡的研究員無法跳出權限確認，沒放行就查不到任何來源，每一輪審核都會因缺來源而不通過。
+- 任一項不成立就照「Workflow 無法使用時」停止，不要先開始追問。
+
+## 1. 分輪追問
+
+題庫在本 skill 目錄的 `packs/travel.json`（`intakeQuestions`）。依題庫追問，必要時補問，擁有者已經說過的不要再問。
+
+- 每輪最多 5 題。第一輪問行程與家庭（目的地與日期、同行人數與小孩年紀、住宿、午睡、預算），第二輪才問細節（每日節奏、行動限制、偏好）。
+- 每題給 2～3 個選項，標出推薦的那個，並各用一句話說明對行程的影響。擁有者也可以不選、直接回答。
+- 用擁有者的語言提問，問的是生活需求，不是技術選擇。
+- 所有關鍵答案都有了就停止追問，進入下一步。
+
+### 個資
+
+- 小孩只記**年紀**。
+- 擁有者提供名字、護照號碼、身分證字號、生日、電話、email、住家地址等規劃用不到的個資時：
+	- 立刻提醒「這項資料規劃用不到，我不會記下來，也不會寫進 repo」。
+	- 不把它寫進任何檔案、需求清單、Workflow 的 args 或 commit 訊息；之後的回覆也不要複述。
+	- 需要的只是由它推得的資訊時（例如由生日推年紀），只保留推得的結果。
+
+## 2. 需求清單與確認
+
+把答案整理成需求清單，格式是 requirements 契約：
+
+```json
+{
+	"requirements": [
+		{ "id": "trip-dates", "text": "2027-03-27 出發、2027-04-02 回程，目的地東京", "appliesTo": ["*"] },
+		{ "id": "kid-nap", "text": "小孩 4 歲，每天 13:00–15:00 回飯店午睡", "appliesTo": ["*"] },
+		{ "id": "max-two-sights", "text": "每天最多 2 個主要景點", "appliesTo": ["sights"] }
+	],
+	"budget": { "amount": 80000, "currency": "TWD", "covers": "機票與住宿以外的所有花費" }
+}
+```
+
+- 每條需求是可以檢核的一句話，目的地與日期也寫成一條需求。
+- `id` 用小寫英數與連字號，不可重複。
+- `appliesTo` 只能是 `["*"]`，或 `packs/travel.json` 裡 `items` 的 id（目前只有 `sights`）。寫了套件沒有的項目，統整時永遠無法涵蓋。
+- 除了 `requirements` 與 `budget` 不要加其他欄位。
+
+用條列把需求清單給擁有者看，請擁有者明確確認或修改。**擁有者明確說確認之前，不可呼叫 Workflow。** 擁有者修改後，重新給完整清單再確認一次。
+
+## 3. 執行 Workflow
+
+確認後以名稱呼叫，不要內嵌腳本，也不要用 `scriptPath`：
+
+```
+Workflow({ name: "legwork-plan", args: { requirements, pack, now } })
+```
+
+- `requirements`：擁有者確認的需求清單。
+- `pack`：`packs/travel.json` 的內容，原樣傳入。
+- `now`：目前時間，含時區的 ISO 8601（例如用 `date --iso-8601=seconds` 取得 `2027-01-10T21:05:00+08:00`）。
+
+Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄位路徑：修正後重新給擁有者確認，再執行一次。
+
+### Workflow 無法使用時
+
+以下任一情況都要**停止**，說明原因與需要的條件，不改用其他方式（不自己研究、不派 subagent、不內嵌腳本、不產出沒經過審核的行程）：
+
+| 狀況 | 告訴擁有者 |
+| --- | --- |
+| 沒有 Workflow 工具 | 需要支援 Workflow 的 Claude Code；Pro 方案要在 `/config` 開啟 Dynamic workflows |
+| `Workflow "legwork-plan" not found`，或沒有 `.claude/workflows/legwork-plan.js` | 資料 repo 要有 `.claude/workflows/legwork-plan.js`；剛加入的話要開新的工作階段才會載入 |
+| 被拒絕，或 `Review dynamic workflow before running` | 在資料 repo 的 `.claude/settings.json` 的 `permissions.allow` 加入 `Workflow(legwork-plan)`；互動模式也可以在審閱畫面選「don't ask again」 |
+| `.claude/settings.json` 沒放行 `WebSearch`、`WebFetch` | 在 `permissions.allow` 加入 `WebSearch` 與 `WebFetch`，改完要開新的工作階段 |
+| 其他錯誤 | 原樣轉述錯誤訊息 |
+
+## 4. 依結果處理
+
+### `status` 為 `ready`
+
+1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋。
+2. 寫入三個檔案（JSON，tab 縮排）：
+	- `requirements.json`：擁有者確認的需求清單。
+	- `itinerary.json`：結果的 `itinerary`。
+	- `plan-result.json`：Workflow 回傳的完整結果，之後修正假設時要用。
+3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
+4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確。
+
+### 其他 `status`
+
+不寫任何檔案、不 commit。把問題**一次**整理給擁有者：
+
+- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因）；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
+- `needs-owner-decision`：逐一列出 `unresolved` 的 `itemId` 與 `problem`。
+
+擁有者回答後，把答案整理進需求清單，重新確認，再從第 3 步執行。
