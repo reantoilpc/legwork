@@ -8,7 +8,7 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { AgentOptions } from "../engine/research-review.js";
-import { roles } from "../engine/roles.js";
+import { type RoleName, roles } from "../engine/roles.js";
 import { buildWorkflow, workflowFile } from "./build.js";
 
 function workflowSource(): string {
@@ -143,13 +143,14 @@ function fakeAgent(
 ) {
 	const calls: string[] = [];
 	const phases = new Set<string | undefined>();
-	const dispatched: AgentOptions[] = [];
+	const dispatched: { role: RoleName | undefined; options: AgentOptions }[] =
+		[];
 	const agent = async (prompt: string, options: AgentOptions) => {
 		calls.push(options.label);
-		dispatched.push(options);
 		phases.add(options.phase);
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
+		dispatched.push({ role, options });
 		if (role === "integrate") {
 			return {
 				...integration,
@@ -260,17 +261,12 @@ describe("以 Workflow 執行打包產物", () => {
 
 		await runWorkflow(agent, validArgs);
 
-		const byPhase = (label: string) =>
-			dispatched.filter((options) => options.label.startsWith(label));
-		for (const [label, role] of [
-			["研究", roles.research],
-			["審核", roles.review],
-			["統整", roles.integrate],
-		] as const) {
-			expect(byPhase(label).length).toBeGreaterThan(0);
-			for (const options of byPhase(label)) {
-				expect(options.agentType).toBe(role.agentType);
-				expect(options.effort).toBe(role.effort);
+		for (const roleName of ["research", "review", "integrate"] as const) {
+			const sent = dispatched.filter((entry) => entry.role === roleName);
+			expect(sent.length).toBeGreaterThan(0);
+			for (const { options } of sent) {
+				expect(options.agentType).toBe(roles[roleName].agentType);
+				expect(options.effort).toBe(roles[roleName].effort);
 			}
 		}
 	});

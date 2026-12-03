@@ -8,11 +8,13 @@ const agentsDir = join(import.meta.dirname, "../../.claude/agents");
 /** 取出 frontmatter 的 `key: value` 行；不新增 YAML 套件。 */
 function frontmatter(agentType: string): Record<string, string> {
 	const source = readFileSync(join(agentsDir, `${agentType}.md`), "utf8");
+	// 檔頭 `---` 包住的 frontmatter 區塊內容
 	const block = /^---\n([\s\S]*?)\n---/.exec(source)?.[1];
 	if (block === undefined) throw new Error(`${agentType}.md 沒有 frontmatter`);
 	return Object.fromEntries(
 		block
 			.split("\n")
+			// frontmatter 的一行 `key: value`
 			.map((line) => /^([\w-]+):\s*(.*)$/.exec(line))
 			.filter((match) => match !== null)
 			.map((match) => [match[1] ?? "", match[2] ?? ""]),

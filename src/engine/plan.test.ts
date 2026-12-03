@@ -14,7 +14,7 @@ import type {
 	PassedItem,
 	WorkflowRuntime,
 } from "./research-review.js";
-import { roles } from "./roles.js";
+import { type RoleName, roles } from "./roles.js";
 import type { IssueCounts, ItemStats } from "./stats.js";
 
 const requirements: RequirementList = {
@@ -132,7 +132,7 @@ function failing(itemId: string): ReviewVerdict {
 }
 
 type Reply = unknown | (() => Promise<unknown>);
-type Role = "research" | "review" | "integrate";
+type Role = RoleName;
 
 /** 研究與審核依項目、統整依次數，依序回傳預先寫好的結果；用完就重複最後一個。 */
 interface Script {
@@ -273,10 +273,37 @@ describe("依角色派 agent", () => {
 
 		await run();
 
-		expect(new Set(dispatched.map((d) => d.role))).toEqual(
+		expect(new Set(dispatched.map((entry) => entry.role))).toEqual(
 			new Set(["research", "review", "integrate"]),
 		);
 		for (const { role, options } of dispatched) {
+			expect(options.agentType).toBe(roles[role].agentType);
+			expect(options.effort).toBe(roles[role].effort);
+		}
+	});
+
+	it("統整退回重查時，重派的研究員與審核員也帶角色設定中的 agentType 與 effort", async () => {
+		const { run, calls, dispatched } = runtime({
+			integrate: [
+				integration({ coveredRequirementIds: ["kid-nap", "stroller"] }),
+				integration(),
+			],
+		});
+
+		await run();
+
+		expect(count(calls, "research", "restaurants")).toBe(2);
+		const firstIntegrate = dispatched.findIndex(
+			(entry) => entry.role === "integrate",
+		);
+		const reworked = dispatched
+			.slice(firstIntegrate + 1)
+			.filter((entry) => entry.role !== "integrate");
+		expect(reworked.map((entry) => entry.role).sort()).toEqual([
+			"research",
+			"review",
+		]);
+		for (const { role, options } of reworked) {
 			expect(options.agentType).toBe(roles[role].agentType);
 			expect(options.effort).toBe(roles[role].effort);
 		}

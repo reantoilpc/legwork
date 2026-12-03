@@ -21,7 +21,7 @@ export interface AgentOptions {
 	phase?: string;
 	schema?: WorkflowSchema;
 	effort?: "low" | "medium" | "high";
-	/** 指向資料 repo 的 `.claude/agents/<agentType>.md`，決定 agent 使用的模型。 */
+	/** 指向資料 repo 的 `.claude/agents/<agentType>.md`，該檔 frontmatter 的 model 決定 agent 使用的模型。 */
 	agentType?: string;
 }
 
