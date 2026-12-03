@@ -145,7 +145,10 @@ Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workfl
 
 三個定義檔放在本 repo 的 `.claude/agents/`，是資料 repo 的 payload。frontmatter 不寫 `tools`，研究員才能使用 WebSearch 與 WebFetch。`src/engine/roles.test.ts` 檢查定義檔存在、`name` 與設定一致、`model` 符合上表。
 
-資料 repo 缺少任何一個定義檔時，實測派出 agent 會立即失敗（錯誤「agent type '…' not found」，不花 token）；這個錯誤在引擎內會被平行執行吞成「研究流程異常中止」，看不出是缺定義檔，所以由 skill 的開始前檢查先擋下。
+資料 repo 缺少定義檔時，實測派出那個角色的 agent 會立即失敗（錯誤「agent type '…' not found」，那一次不花 token），但後果依角色不同，所以由 skill 的開始前檢查先擋下：
+
+- 缺研究員或審核員的定義檔：錯誤在引擎內被平行執行吞成「研究流程異常中止」，看不出是缺定義檔。
+- 缺統整員的定義檔：研究與審核會先照常跑完並花掉 token，到統整時整個 Workflow 才失敗。
 
 ## 引擎 skill
 

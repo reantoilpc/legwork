@@ -132,7 +132,6 @@ function failing(itemId: string): ReviewVerdict {
 }
 
 type Reply = unknown | (() => Promise<unknown>);
-type Role = RoleName;
 
 /** 研究與審核依項目、統整依次數，依序回傳預先寫好的結果；用完就重複最後一個。 */
 interface Script {
@@ -141,21 +140,21 @@ interface Script {
 	integrate?: Reply[];
 }
 
-const schemaRoles: [string, Role][] = [
+const schemaRoles: [string, RoleName][] = [
 	[JSON.stringify(toWorkflowSchema("research")), "research"],
 	[JSON.stringify(toWorkflowSchema("verdict")), "review"],
 	[JSON.stringify(toWorkflowSchema("integration")), "integrate"],
 ];
 
 interface Call {
-	role: Role;
+	role: RoleName;
 	itemId?: string;
 	prompt: string;
 }
 
 function fakeAgent(script: Script) {
 	const calls: Call[] = [];
-	const dispatched: { role: Role; options: AgentOptions }[] = [];
+	const dispatched: { role: RoleName; options: AgentOptions }[] = [];
 	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
@@ -203,7 +202,7 @@ function runtime(script: Script = {}) {
 	return { run, calls: fake.calls, dispatched: fake.dispatched };
 }
 
-function count(calls: Call[], role: Role, itemId?: string): number {
+function count(calls: Call[], role: RoleName, itemId?: string): number {
 	return calls.filter(
 		(call) =>
 			call.role === role && (itemId === undefined || call.itemId === itemId),
@@ -651,7 +650,7 @@ describe("擁有者修正假設", () => {
 
 		await run({ revise: correctHotelArea });
 
-		const prompts = (role: Role, itemId?: string) =>
+		const prompts = (role: RoleName, itemId?: string) =>
 			calls
 				.filter((call) => call.role === role && call.itemId === itemId)
 				.map((call) => call.prompt);
