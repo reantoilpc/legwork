@@ -282,7 +282,7 @@ describe("研究與審核迴圈", () => {
 				(call) => call.itemId === "restaurants" && call.role === "research",
 			).length;
 
-		it("連續兩輪合格審核結果之間，上一輪沒達成的需求一條都沒變成達成時，停止重查並標明沒有進展", async () => {
+		it("連續兩輪合格審核結果的沒達成需求完全相同時，停止重查並標明沒有進展", async () => {
 			const { run, calls } = runtime({
 				review: { restaurants: [failing("restaurants")] },
 			});
@@ -369,6 +369,27 @@ describe("研究與審核迴圈", () => {
 				});
 			},
 		);
+
+		it("出現新的沒達成需求時，代表安排改了，照常重查（沙箱第二次實跑的情境）", async () => {
+			const onlyKidMenuUnmet: ReviewVerdict = {
+				...failing("restaurants"),
+				checks: failing("restaurants").checks.map((check) =>
+					check.requirementId === "kid-nap" ? { ...check, met: true } : check,
+				),
+			};
+			const { run, calls } = runtime({
+				review: {
+					restaurants: [onlyKidMenuUnmet, failing("restaurants")],
+				},
+			});
+
+			const result = await run({ limits: { maxRounds: 3 } });
+
+			expect(researchRounds(calls)).toBe(3);
+			expect(item(result, "restaurants")).toMatchObject({
+				stopReason: "max-rounds",
+			});
+		});
 
 		it("阻擋問題變少但沒有需求變成達成時，仍算沒有進展", async () => {
 			const { run, calls } = runtime({

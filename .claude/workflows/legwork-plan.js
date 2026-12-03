@@ -7198,12 +7198,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }));
   }
   function madeProgress(previous, current, requirements) {
-    const previouslyUnmet = unmetRequirements(previous, requirements);
-    if (previouslyUnmet.length === 0) return true;
-    const stillUnmet = new Set(
-      unmetRequirements(current, requirements).map((r) => r.id)
-    );
-    return previouslyUnmet.some((requirement) => !stillUnmet.has(requirement.id));
+    const ids = (verdict) => unmetRequirements(verdict, requirements).map((r) => r.id);
+    const before = ids(previous);
+    if (before.length === 0) return true;
+    const after = new Set(ids(current));
+    return after.size !== before.length || before.some((id) => !after.has(id));
   }
   function reviewProblems(verdict, unmet) {
     if (verdict.fixes.length > 0) return verdict.fixes;
