@@ -33,7 +33,6 @@ export function formatIssue(issue: ContractIssue): string {
 	return `${issue.path === "" ? "（根層級）" : issue.path}：${issue.message}`;
 }
 
-/** 每個問題一行「- 欄位路徑：訊息」。 */
 export function formatIssueList(issues: ContractIssue[]): string {
 	return issues.map((issue) => `- ${formatIssue(issue)}`).join("\n");
 }
