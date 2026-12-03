@@ -17,6 +17,8 @@
 		],
 		"fixes": ["D2 下午改回飯店休息"],
 		"questionsForOwner": [],
-		"assumptions": []
+		"assumptions": [],
+		"unobtainable": [],
+		"suggestions": []
 	}
 }

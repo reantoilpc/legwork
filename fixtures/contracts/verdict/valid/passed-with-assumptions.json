@@ -9,5 +9,7 @@
 	],
 	"fixes": [],
 	"questionsForOwner": [],
-	"assumptions": ["假設飯店在東京站附近", "13:00 前到飯店即可"]
+	"assumptions": ["假設飯店在東京站附近", "13:00 前到飯店即可"],
+	"unobtainable": [],
+	"suggestions": []
 }

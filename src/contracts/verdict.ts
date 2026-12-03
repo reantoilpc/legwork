@@ -17,6 +17,16 @@ export const ReviewVerdict = z
 		questionsForOwner: z.array(NonEmptyText),
 		/** 先照假設排、事後再向擁有者確認也行得通的事；不妨礙通過。 */
 		assumptions: z.array(NonEmptyText),
+		/** 官方本來就沒公告、重查也查不到的資訊；不妨礙通過，會轉成待確認的假設。 */
+		unobtainable: z.array(
+			z.strictObject({
+				text: NonEmptyText,
+				/** 用來分辨「沒查」與「真的查不到」。 */
+				triedSources: z.array(NonEmptyText).min(1),
+			}),
+		),
+		/** 不影響行程可行性、補上會更好的細節；不妨礙通過，會轉成行前待辦。 */
+		suggestions: z.array(NonEmptyText),
 	})
 	.superRefine((verdict, ctx) => {
 		reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);

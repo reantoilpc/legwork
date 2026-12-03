@@ -6354,7 +6354,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 
   // src/contracts/assumption.ts
   var Assumption = strictObject({ id: Id, text: NonEmptyText });
-  var PlanAssumption = Assumption.extend({
+  var ReviewAssumption = Assumption.extend({
+    unobtainable: boolean2()
+  });
+  var PlanAssumption = ReviewAssumption.extend({
     /** 擁有者修正這條假設時要重跑的研究項目，依 pack 項目順序。 */
     affects: array(Id)
   });
@@ -6782,7 +6785,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     /** 只有擁有者能決定、而且答案會推翻安排的事；有這種問題時項目要停下來問。 */
     questionsForOwner: array(NonEmptyText),
     /** 先照假設排、事後再向擁有者確認也行得通的事；不妨礙通過。 */
-    assumptions: array(NonEmptyText)
+    assumptions: array(NonEmptyText),
+    /** 官方本來就沒公告、重查也查不到的資訊；不妨礙通過，會轉成待確認的假設。 */
+    unobtainable: array(
+      strictObject({
+        text: NonEmptyText,
+        /** 用來分辨「沒查」與「真的查不到」。 */
+        triedSources: array(NonEmptyText).min(1)
+      })
+    ),
+    /** 不影響行程可行性、補上會更好的細節；不妨礙通過，會轉成行前待辦。 */
+    suggestions: array(NonEmptyText)
   }).superRefine((verdict, ctx) => {
     reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);
     if (!verdict.pass) return;
@@ -6906,10 +6919,24 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         totalRounds: rounds.length,
         passedFirstRound: adopted !== void 0 && rounds.length === 1,
         agents,
-        wastedAgents: agents - (adopted?.agents ?? 0)
+        wastedAgents: agents - (adopted?.agents ?? 0),
+        issues: countIssues(
+          outcome.status === "passed" ? outcome.verdict : outcome.lastAttempt.verdict
+        )
       };
     }
   };
+  function countIssues(verdict) {
+    if (!verdict) return null;
+    return {
+      unmetRequirements: verdict.checks.filter((check) => !check.met).length,
+      fixes: verdict.fixes.length,
+      questionsForOwner: verdict.questionsForOwner.length,
+      unobtainable: verdict.unobtainable.length,
+      suggestions: verdict.suggestions.length,
+      assumptions: verdict.assumptions.length
+    };
+  }
   function countInformation(itinerary) {
     const counts = {
       verified: 0,
@@ -7053,8 +7080,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 rounds: round,
                 research,
                 verdict,
-                assumptions: verdict.assumptions.map((text, index) => ({
-                  id: `${item.id}-a${index + 1}`,
+                assumptions: reviewAssumptions(item.id, verdict),
+                suggestions: verdict.suggestions.map((text, index) => ({
+                  id: `${item.id}-s${index + 1}`,
                   text
                 }))
               };
@@ -7142,6 +7170,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function isClaimingPass(raw) {
     return typeof raw === "object" && raw !== null && "pass" in raw && raw.pass === true;
   }
+  function reviewAssumptions(itemId, verdict) {
+    const notes = [
+      ...verdict.assumptions.map((text) => ({ text, unobtainable: false })),
+      ...verdict.unobtainable.map(({ text, triedSources }) => ({
+        text: `查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`,
+        unobtainable: true
+      }))
+    ];
+    return notes.map((note, index) => ({
+      id: `${itemId}-a${index + 1}`,
+      ...note
+    }));
+  }
   function reviewProblems(verdict, unmet) {
     if (verdict.fixes.length > 0) return verdict.fixes;
     if (unmet.length > 0) {
@@ -7177,9 +7218,13 @@ ${item.rubric}`,
       `研究結果：
 ${JSON.stringify(research)}`,
       [
-        "能靠再研究解決的問題寫進 fixes。",
-        "只有擁有者能決定、而且答案會推翻安排的事寫進 questionsForOwner，例如小孩年紀不符合景點的限制；有這種問題就不能通過。",
-        "先照某個假設安排、事後再向擁有者確認也行得通的事寫進 assumptions，例如「假設飯店在東京站附近」「13:00 前到飯店即可」；有假設不妨礙通過。"
+        "問題依下列分級寫進對應欄位，只有 fixes 與 questionsForOwner 會擋下通過：",
+        "- fixes（阻擋）：會讓行程行不通、違反需求，或官方明明查得到卻沒查的問題，例如排到休館日、撞到午睡時段、官網有公告營業時間卻沒附來源。再研究能解決，項目會退回重查。",
+        "- questionsForOwner：只有擁有者能決定、而且答案會推翻安排的事，例如小孩年紀不符合景點的限制。",
+        "- assumptions：先照某個假設安排、事後再向擁有者確認也行得通的事，例如「假設飯店在東京站附近」「13:00 前到飯店即可」。",
+        "- unobtainable（查不到）：官方本來就沒公告、重查也查不到的資訊，例如公園沒有公告開放時間、旅行日的營業日曆還沒公布。要列出試過哪些來源；會轉成待確認的假設。違反需求的問題不能寫在這裡。",
+        "- suggestions（補充建議）：不影響行程可行性、補上會更好的細節，例如補設施價格、補票價級距；會轉成行前待辦。",
+        "需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。"
       ].join("\n")
     ].join("\n\n");
   }
@@ -7361,14 +7406,20 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       if (review.unresolved.length === 0) {
         runtime.log(`第 ${pass} 次統整完成`);
         integration.succeeded = true;
+        const itinerary = completeItinerary(
+          correctedInput.pack,
+          items,
+          review.unattributed,
+          lastIntegration.itinerary
+        );
         return withStats(
           {
             status: "ready",
-            itinerary: lastIntegration.itinerary,
+            itinerary,
             items,
             assumptions: review.assumptions
           },
-          lastIntegration.itinerary
+          itinerary
         );
       }
       unresolved = review.unresolved;
@@ -7419,7 +7470,11 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
           problem: uncoveredProblem(requirement)
         }))
       ),
-      ...attribution.problems.map((problem) => ({ itemId: "*", problem }))
+      ...attribution.problems.map((problem) => ({ itemId: "*", problem })),
+      ...suggestionIdClashes(items, result.itinerary).map((problem) => ({
+        itemId: "*",
+        problem
+      }))
     ];
     const known = new Set(input.pack.items.map((item) => item.id));
     const retries = /* @__PURE__ */ new Map();
@@ -7434,12 +7489,19 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       const owners = requirement.appliesTo.includes("*") ? result.gaps.filter((gap) => gap.requirementId === requirement.id).map((gap) => gap.itemId) : requirement.appliesTo;
       for (const itemId of owners) retry(itemId, uncoveredProblem(requirement));
     }
-    return { unresolved, assumptions: attribution.assumptions, retries };
+    return {
+      unresolved,
+      assumptions: attribution.assumptions,
+      unattributed: attribution.unattributed,
+      retries
+    };
   }
   function attributeAssumptions(input, items, result) {
     const reviewed = new Map(
       items.flatMap(
-        ({ itemId, assumptions }) => assumptions.map(({ id }) => [id, itemId])
+        ({ itemId, assumptions }) => assumptions.map(
+          ({ id, unobtainable }) => [id, { itemId, unobtainable }]
+        )
       )
     );
     const merged = result.itinerary.assumptions ?? [];
@@ -7468,15 +7530,23 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         );
       }
       for (const reviewId of from) attributed.add(reviewId);
-      const sourceItems = new Set(from.map((reviewId) => reviewed.get(reviewId)));
+      const sources = from.flatMap((reviewId) => reviewed.get(reviewId) ?? []);
+      const sourceItems = new Set(sources.map((source) => source.itemId));
       return {
         id,
         text,
+        // 合併後文字可能被改寫，查不到與否看來源，不看文字
+        unobtainable: sources.some((source) => source.unobtainable),
         affects: input.pack.items.map((item) => item.id).filter((itemId) => sourceItems.has(itemId))
       };
     });
     const unattributed = items.flatMap(
-      ({ itemId, assumptions }) => assumptions.filter(({ id }) => !attributed.has(id)).map(({ id, text }) => ({ id, text, affects: [itemId] }))
+      ({ itemId, assumptions }) => assumptions.filter(({ id }) => !attributed.has(id)).map(
+        (assumption) => ({
+          ...assumption,
+          affects: [itemId]
+        })
+      )
     );
     for (const { id } of unattributed) {
       if (mergedIds.has(id)) {
@@ -7485,7 +7555,43 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         );
       }
     }
-    return { assumptions: [...fromMerged, ...unattributed], problems };
+    return {
+      assumptions: [...fromMerged, ...unattributed],
+      unattributed,
+      problems
+    };
+  }
+  function suggestionIds(items) {
+    return items.flatMap(({ suggestions }) => suggestions.map(({ id }) => id));
+  }
+  function suggestionIdClashes(items, itinerary) {
+    const reserved = new Set(suggestionIds(items));
+    return itinerary.todos.filter((todo) => reserved.has(todo.id)).map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
+  }
+  function completeItinerary(pack, items, unattributed, itinerary) {
+    const titles = new Map(pack.items.map((item) => [item.id, item.title]));
+    const todos = items.flatMap(
+      ({ itemId, suggestions }) => suggestions.map(({ id, text }) => ({
+        id,
+        title: text,
+        detail: `審核員對「${titles.get(itemId) ?? itemId}」的補充建議，出發前確認`,
+        links: [],
+        provenance: {
+          status: "unconfirmed",
+          sources: [],
+          note: "審核員的補充建議，尚未查證"
+        }
+      }))
+    );
+    const assumptions = [
+      ...itinerary.assumptions ?? [],
+      ...unattributed.map(({ id, text }) => ({ id, text }))
+    ];
+    return {
+      ...itinerary,
+      todos: [...itinerary.todos, ...todos],
+      ...assumptions.length > 0 && { assumptions }
+    };
   }
   function uncoveredProblem(requirement) {
     return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
@@ -7501,6 +7607,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
   function integrationPrompt(input, items, unresolved) {
     const requirementLines2 = input.requirements.requirements.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`).join("\n");
     const research = items.map(({ itemId, research: research2 }) => ({ itemId, research: research2 }));
+    const reservedTodoIds = suggestionIds(items);
     const assumptionLines = items.flatMap(({ assumptions }) => assumptions).map(({ id, text }) => `- [${id}] ${text}`).join("\n");
     return [
       "你是審核員二號，把各研究項目通過審核的研究結果統整成一份行程。",
@@ -7518,6 +7625,7 @@ ${assumptionLines}`,
         "同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
         "依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。"
       ].join("\n") : "",
+      reservedTodoIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}` : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
@@ -7560,7 +7668,8 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
           rounds: number2().int().positive(),
           research: unknown(),
           verdict: unknown(),
-          assumptions: array(Assumption)
+          assumptions: array(ReviewAssumption),
+          suggestions: array(Assumption)
         })
       ),
       assumptions: array(PlanAssumption)

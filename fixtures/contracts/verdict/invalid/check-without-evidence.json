@@ -3,9 +3,17 @@
 	"expectedIssuePath": "checks.0.evidence",
 	"document": {
 		"pass": true,
-		"checks": [{ "requirementId": "kid-nap", "met": true, "evidence": "" }],
+		"checks": [
+			{
+				"requirementId": "kid-nap",
+				"met": true,
+				"evidence": ""
+			}
+		],
 		"fixes": [],
 		"questionsForOwner": [],
-		"assumptions": []
+		"assumptions": [],
+		"unobtainable": [],
+		"suggestions": []
 	}
 }

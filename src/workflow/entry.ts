@@ -1,5 +1,9 @@
 import * as z from "zod";
-import { Assumption, PlanAssumption } from "../contracts/assumption.js";
+import {
+	Assumption,
+	PlanAssumption,
+	ReviewAssumption,
+} from "../contracts/assumption.js";
 import { Id, NonEmptyText, Timestamp } from "../contracts/common.js";
 import { type ContractIssue, validate } from "../contracts/index.js";
 import {
@@ -62,7 +66,8 @@ const RevisionShape = z.strictObject({
 				rounds: z.number().int().positive(),
 				research: z.unknown(),
 				verdict: z.unknown(),
-				assumptions: z.array(Assumption),
+				assumptions: z.array(ReviewAssumption),
+				suggestions: z.array(Assumption),
 			} satisfies Record<keyof PassedItem, z.ZodType>),
 		),
 		assumptions: z.array(PlanAssumption),

@@ -1,0 +1,13 @@
+{
+	"reason": "查不到的資訊要附上試過哪些來源，否則無法分辨是沒查還是真的查不到",
+	"expectedIssuePath": "unobtainable.0.triedSources",
+	"document": {
+		"pass": false,
+		"checks": [],
+		"fixes": ["補上開放時間"],
+		"questionsForOwner": [],
+		"assumptions": [],
+		"unobtainable": [{ "text": "隅田公園的開放時間", "triedSources": [] }],
+		"suggestions": []
+	}
+}

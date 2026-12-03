@@ -1,0 +1,20 @@
+{
+	"pass": true,
+	"checks": [
+		{
+			"requirementId": "kid-nap",
+			"met": true,
+			"evidence": "每天 12:30 前離開景點，13:00 前可回到飯店"
+		}
+	],
+	"fixes": [],
+	"questionsForOwner": [],
+	"assumptions": [],
+	"unobtainable": [
+		{
+			"text": "隅田公園的開放時間",
+			"triedSources": ["墨田區官網的公園頁面", "東京都公園協會網站"]
+		}
+	],
+	"suggestions": ["補上淺草花屋敷適合 4 歲小孩的設施價格"]
+}

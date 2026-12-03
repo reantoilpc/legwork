@@ -112,6 +112,8 @@ function verdict(
 		fixes: pass ? [] : ["補上兒童餐的來源"],
 		questionsForOwner: pass ? [] : ["可以接受沒有兒童餐嗎"],
 		assumptions,
+		unobtainable: [],
+		suggestions: [],
 	};
 }
 
@@ -136,6 +138,7 @@ function correctionIds(prompt: string): string[] {
 function fakeAgent(
 	failing: string[] = [],
 	assumptions: Record<string, string[]> = {},
+	extras: Record<string, Partial<ReviewVerdict>> = {},
 ) {
 	const calls: string[] = [];
 	const phases = new Set<string | undefined>();
@@ -158,12 +161,15 @@ function fakeAgent(
 		)?.id;
 		if (!role || !itemId) return null;
 		if (role === "research") return research(itemId);
-		return verdict(
-			itemId,
-			!failing.includes(itemId),
-			assumptions[itemId],
-			correctionIds(prompt),
-		);
+		return {
+			...verdict(
+				itemId,
+				!failing.includes(itemId),
+				assumptions[itemId],
+				correctionIds(prompt),
+			),
+			...extras[itemId],
+		};
 	};
 	return { agent, calls, phases };
 }
@@ -261,6 +267,35 @@ describe("以 Workflow 執行打包產物", () => {
 				},
 			],
 		});
+	});
+
+	it("只剩查不到與補充建議時照樣通過，查不到列進假設，補充建議加進行前待辦", async () => {
+		const { agent } = fakeAgent(
+			[],
+			{},
+			{
+				sights: {
+					unobtainable: [
+						{ text: "公園開放時間", triedSources: ["區公所官網"] },
+					],
+					suggestions: ["補上門票價格"],
+				},
+			},
+		);
+
+		const result = (await runWorkflow(agent, validArgs)) as {
+			status: string;
+			assumptions: { id: string; affects: string[] }[];
+			itinerary: { todos: { id: string; title: string }[] };
+		};
+
+		expect(result.status).toBe("ready");
+		expect(result.assumptions).toMatchObject([
+			{ id: "sights-a1", affects: ["sights"] },
+		]);
+		expect(result.itinerary.todos).toMatchObject([
+			{ id: "sights-s1", title: "補上門票價格" },
+		]);
 	});
 
 	it("擁有者修正假設時只重跑受影響的項目，並重新統整", async () => {
@@ -374,6 +409,7 @@ describe("以 Workflow 執行打包產物", () => {
 								research: research("sights"),
 								verdict: { pass: true },
 								assumptions: [],
+								suggestions: [],
 							},
 						],
 						assumptions: [],

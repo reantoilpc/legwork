@@ -22,6 +22,8 @@
 		],
 		"fixes": ["補上第二個來源"],
 		"questionsForOwner": [],
-		"assumptions": []
+		"assumptions": [],
+		"unobtainable": [],
+		"suggestions": []
 	}
 }

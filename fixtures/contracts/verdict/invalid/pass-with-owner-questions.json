@@ -22,6 +22,8 @@
 		],
 		"fixes": [],
 		"questionsForOwner": ["要不要改去室內？"],
-		"assumptions": []
+		"assumptions": [],
+		"unobtainable": [],
+		"suggestions": []
 	}
 }

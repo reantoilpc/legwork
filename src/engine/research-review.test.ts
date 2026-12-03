@@ -66,6 +66,8 @@ function passing(itemId: string): ReviewVerdict {
 		fixes: [],
 		questionsForOwner: [],
 		assumptions: [],
+		unobtainable: [],
+		suggestions: [],
 	};
 }
 
@@ -83,6 +85,8 @@ function failing(
 		fixes: ["補上營業時間的來源"],
 		questionsForOwner: [],
 		assumptions: [],
+		unobtainable: [],
+		suggestions: [],
 		...extra,
 	};
 }

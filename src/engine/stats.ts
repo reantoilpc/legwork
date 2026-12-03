@@ -1,4 +1,5 @@
 import { forEachProvenance, type Itinerary } from "../contracts/itinerary.js";
+import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { ItemOutcome } from "./research-review.js";
 
 /** 派出 agent 的歸屬：某項目的一輪研究審核，或一次統整。 */
@@ -15,7 +16,20 @@ export interface ItemStats {
 	passedFirstRound: boolean;
 	agents: number;
 	wastedAgents: number;
+	/** 最後一份審核結果的各級問題條數；從沒拿到合格審核結果時為 null。 */
+	issues: IssueCounts | null;
 }
+
+/** unmetRequirements 是審核員標為未達成的需求條數，其餘欄位是審核結果同名欄位的條數。 */
+export type IssueCounts = Record<
+	| "unmetRequirements"
+	| "fixes"
+	| "questionsForOwner"
+	| "unobtainable"
+	| "suggestions"
+	| "assumptions",
+	number
+>;
 
 export interface PlanStats {
 	agents: number;
@@ -90,8 +104,25 @@ export class DispatchLedger {
 			passedFirstRound: adopted !== undefined && rounds.length === 1,
 			agents,
 			wastedAgents: agents - (adopted?.agents ?? 0),
+			issues: countIssues(
+				outcome.status === "passed"
+					? outcome.verdict
+					: outcome.lastAttempt.verdict,
+			),
 		};
 	}
+}
+
+function countIssues(verdict: ReviewVerdict | null): IssueCounts | null {
+	if (!verdict) return null;
+	return {
+		unmetRequirements: verdict.checks.filter((check) => !check.met).length,
+		fixes: verdict.fixes.length,
+		questionsForOwner: verdict.questionsForOwner.length,
+		unobtainable: verdict.unobtainable.length,
+		suggestions: verdict.suggestions.length,
+		assumptions: verdict.assumptions.length,
+	};
 }
 
 function countInformation(itinerary: Itinerary): InformationCounts {
