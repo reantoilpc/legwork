@@ -6872,7 +6872,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 
   // src/engine/roles.ts
   var roles = {
-    research: { agentType: "legwork-researcher", effort: "medium" },
+    research: { agentType: "legwork-researcher" },
     review: { agentType: "legwork-reviewer", effort: "high" },
     integrate: { agentType: "legwork-integrator", effort: "high" }
   };

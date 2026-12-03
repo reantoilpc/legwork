@@ -22,9 +22,9 @@ function frontmatter(agentType: string): Record<string, string> {
 }
 
 describe("角色設定", () => {
-	it("研究員、審核員、統整員各自指向自己的 agent 類型，研究員用 medium，審核員與統整員維持 high", () => {
+	it("研究員、審核員、統整員各自指向自己的 agent 類型，審核員與統整員維持 high", () => {
 		expect(roles).toEqual({
-			research: { agentType: "legwork-researcher", effort: "medium" },
+			research: { agentType: "legwork-researcher" },
 			review: { agentType: "legwork-reviewer", effort: "high" },
 			integrate: { agentType: "legwork-integrator", effort: "high" },
 		});
