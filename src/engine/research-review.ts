@@ -519,6 +519,7 @@ function researchPrompt(
 			? `上一輪要修正的問題：\n${problems.map((p) => `- ${p}`).join("\n")}`
 			: "",
 		"每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
+		"需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源、標為 inferred，並照需求寫的退路安排；不要為了查不到的細節放棄排程。",
 	]
 		.filter(Boolean)
 		.join("\n\n");
@@ -530,7 +531,7 @@ function reviewPrompt(
 	research: ResearchResult,
 ): string {
 	return [
-		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過。`,
+		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方「需求的達成要靠官方沒公布的資訊」處理，不算不確定。`,
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
 		`研究結果：\n${JSON.stringify(research)}`,
@@ -541,6 +542,11 @@ function reviewPrompt(
 			"- assumptions：先照某個假設安排、事後再向擁有者確認也行得通的事，例如「假設飯店在東京站附近」「13:00 前到飯店即可」。",
 			"- unobtainable（查不到）：官方本來就沒公告、重查也查不到的資訊，例如公園沒有公告開放時間、旅行日的營業日曆還沒公布。要列出試過哪些來源；會轉成待確認的假設。違反需求的問題不能寫在這裡。",
 			"- suggestions（補充建議）：不影響行程可行性、補上會更好的細節，例如補設施價格、補票價級距；會轉成行前待辦。",
+			"需求的達成要靠官方沒公布的資訊時（例如園內每段坡道官方沒有逐段公布）：",
+			"- 需求本身寫了退路（例如「查不到無階梯路線的路段改搭計程車」），行程照退路安排可行：該需求 check 判 met: true，evidence 寫明依退路；查不到的部分寫進 unobtainable 並列出試過的來源。",
+			"- 需求沒寫退路：依一般規則推論安排，待確認的部分寫進 unobtainable，check 判 met: true 並在 evidence 註明待確認；不寫進 fixes，也不要求再重查。",
+			"- 例外：有資料顯示行程明確違反需求（例如官方資料顯示有階梯且沒有替代路線、排到公休日），仍判 met: false 並寫進 fixes。",
+			"- 要求研究員逐段查出官方本來沒公布的細節，不屬於 fixes。",
 			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
 		].join("\n"),
 	].join("\n\n");

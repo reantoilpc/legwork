@@ -407,6 +407,20 @@ describe("假設", () => {
 		expect(prompt).toContain("[attractions-a1] 當天不下雨");
 	});
 
+	it("統整員提示詞要求：需求只差官方沒公布的資訊、行程已照退路或待確認假設安排時算涵蓋，違反需求仍寫進 gaps（#78）", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("官方沒公布");
+		expect(prompt).toContain("退路");
+		expect(prompt).toContain("coveredRequirementIds");
+		expect(prompt).toContain("unconfirmed");
+		expect(prompt).toContain("不寫進 gaps");
+		expect(prompt).toContain("明確違反需求");
+	});
+
 	it("沒有任何假設時，規劃結果的假設為空", async () => {
 		const { run } = runtime();
 

@@ -466,6 +466,7 @@ function integrationPrompt(
 			: "",
 		[
 			"coveredRequirementIds 只列行程確實滿足的需求。",
+			"需求只差官方沒公布的資訊、而行程已照需求寫的退路或待確認假設安排時，算涵蓋，列進 coveredRequirementIds；待確認的部分在行程裡標為 unconfirmed（假設），不寫進 gaps。行程明確違反需求時，仍要寫進 gaps。",
 			"研究內容不足以解決的缺漏寫進 gaps，itemId 填該由哪個研究項目重查；無法歸屬單一項目時填「*」。",
 			"適用全部項目（*）的需求沒被滿足時，請在 gaps 指定一個研究項目負責，並在 requirementId 填該需求 id。",
 		].join("\n"),

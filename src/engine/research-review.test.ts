@@ -124,7 +124,9 @@ const verdictSchema = JSON.stringify(toWorkflowSchema("verdict"));
 
 function fakeAgent(script: Script) {
 	const calls: { role: Exclude<RoleName, "integrate">; itemId: string }[] = [];
-	const agent = async (_prompt: string, options: AgentOptions) => {
+	const prompts: { role: Exclude<RoleName, "integrate">; prompt: string }[] =
+		[];
+	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role =
 			schema === researchSchema
@@ -141,13 +143,14 @@ function fakeAgent(script: Script) {
 			(call) => call.role === role && call.itemId === itemId,
 		).length;
 		calls.push({ role, itemId });
+		prompts.push({ role, prompt });
 		const replies =
 			script[role]?.[itemId] ??
 			(role === "research" ? [research] : [passing(itemId)]);
 		const reply = replies[Math.min(nth, replies.length - 1)];
 		return typeof reply === "function" ? reply() : reply;
 	};
-	return { agent, calls };
+	return { agent, calls, prompts };
 }
 
 // 與 Workflow 相同：thunk 丟出的例外被吞成 null
@@ -161,7 +164,7 @@ function runtime(script: Script = {}) {
 			{ agent: fake.agent, parallel, log: () => {} },
 			{ ...baseInput, ...input },
 		);
-	return { run, calls: fake.calls };
+	return { run, calls: fake.calls, prompts: fake.prompts };
 }
 
 function item(
@@ -423,6 +426,96 @@ describe("研究與審核迴圈", () => {
 				rounds: 2,
 				stopReason: "max-rounds",
 			});
+		});
+	});
+
+	describe("需求的達成要靠官方沒公布的資訊（#78）", () => {
+		it("所有需求達成、有查不到的資訊、沒有 fixes 時第 1 輪就通過，查不到的轉成待確認假設", async () => {
+			const { run } = runtime({
+				review: {
+					restaurants: [
+						{
+							...passing("restaurants"),
+							unobtainable: [
+								{
+									text: "上野動物園東西園之間的坡道沒有公布",
+									triedSources: ["上野動物園官網", "東京メトロ官網"],
+								},
+							],
+						},
+					],
+				},
+			});
+
+			const result = await run();
+
+			expect(result.status).toBe("all-passed");
+			expect(item(result, "restaurants")).toMatchObject({
+				status: "passed",
+				rounds: 1,
+				assumptions: [
+					{
+						id: "restaurants-a1",
+						text: expect.stringContaining("上野動物園東西園之間的坡道沒有公布"),
+						unobtainable: true,
+					},
+				],
+			});
+		});
+
+		it("有需求判沒達成時，即使同時有查不到的資訊也不通過、會重查", async () => {
+			const { run, calls } = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", {
+							unobtainable: [
+								{ text: "園內坡道沒有公布", triedSources: ["官網"] },
+							],
+						}),
+						passing("restaurants"),
+					],
+				},
+			});
+
+			const result = await run();
+
+			expect(item(result, "restaurants")).toMatchObject({
+				status: "passed",
+				rounds: 2,
+			});
+			expect(
+				calls.filter(
+					(call) => call.role === "research" && call.itemId === "restaurants",
+				),
+			).toHaveLength(2);
+		});
+
+		it("審核員提示詞要求依需求的退路判斷、沒退路時標待確認，並保留違反需求仍判沒達成的例外", async () => {
+			const { run, prompts } = runtime();
+
+			await run();
+
+			const prompt = prompts.find((call) => call.role === "review")?.prompt;
+			expect(prompt).toContain("官方沒公布");
+			expect(prompt).toContain("退路");
+			expect(prompt).toContain("met: true");
+			expect(prompt).toContain("待確認");
+			expect(prompt).toContain("明確違反需求");
+			expect(prompt).toContain("met: false");
+			expect(prompt).toContain("逐段查出");
+		});
+
+		it("研究員提示詞要求寫明試過的來源、標 inferred，並照需求的退路安排而不放棄排程", async () => {
+			const { run, prompts } = runtime();
+
+			await run();
+
+			const prompt = prompts.find((call) => call.role === "research")?.prompt;
+			expect(prompt).toContain("官方沒公布");
+			expect(prompt).toContain("試過");
+			expect(prompt).toContain("inferred");
+			expect(prompt).toContain("退路");
+			expect(prompt).toContain("放棄排程");
 		});
 	});
 
