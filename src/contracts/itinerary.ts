@@ -318,6 +318,7 @@ export const Itinerary = z
 	});
 
 export type Itinerary = z.infer<typeof Itinerary>;
+export type Provenance = z.infer<typeof Provenance>;
 
 function reportDuplicateTimelineIds(
 	days: Itinerary["days"],
@@ -366,9 +367,10 @@ function reportUnknownReferences(
 	});
 }
 
-function forEachProvenance(
+/** 走訪行程中每一個帶 provenance 的地方：實用資訊、待辦、時間表與雨天備案。 */
+export function forEachProvenance(
 	itinerary: Itinerary,
-	check: (provenance: z.infer<typeof Provenance>, path: IssuePath) => void,
+	check: (provenance: Provenance, path: IssuePath) => void,
 ): void {
 	itinerary.practicalInfo.forEach((info, i) => {
 		check(info.provenance, ["practicalInfo", i]);

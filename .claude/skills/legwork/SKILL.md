@@ -83,6 +83,13 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 
 ## 4. 依結果處理
 
+不論哪一種 `status`，都先用一兩句話依結果的 `stats` 告訴擁有者這次的花費與通過情形，數字照抄 `stats`，不要自己估算：
+
+- 派了幾個 agent（`stats.agents`）。
+- 這次有研究的項目（`stats.items` 中 `reused` 為 `false` 的）有幾個第 1 輪就通過（`passedFirstRound`）、幾個最終通過（`status` 為 `passed`）。修正假設時沿用上次結果的項目（`reused` 為 `true`）另外說明是沿用。
+
+例如：「這次派了 9 個 agent；3 個項目中 2 個第 1 輪就通過，3 個最終都通過。」
+
 ### `status` 為 `ready`
 
 1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋。

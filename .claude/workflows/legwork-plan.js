@@ -6870,6 +6870,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     input;
     limits;
     used = 0;
+    rounds = /* @__PURE__ */ new Map();
     get agentsUsed() {
       return this.used;
     }
@@ -6878,6 +6879,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (this.used >= this.limits.maxAgents) throw new AgentLimitReached();
       this.used++;
       return this.runtime.agent(prompt, options);
+    }
+    /** 這次規劃中該項目各輪的 agent 數，依時間順序；統整退回重查的輪接在後面。 */
+    roundsOf(itemId) {
+      return this.rounds.get(itemId) ?? [];
     }
     allItems() {
       return this.input.pack.items.map((item) => ({
@@ -6923,11 +6928,20 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         let last = { research: prior, verdict: null };
         let problems = initialProblems;
         const ownerQuestions = /* @__PURE__ */ new Set();
+        const tallies = this.rounds.get(item.id) ?? [];
+        this.rounds.set(item.id, tallies);
         try {
           for (let round = 1; round <= limits.maxRounds; round++) {
+            const tally = { agents: 0, passed: false };
+            tallies.push(tally);
+            const dispatch = (prompt, options) => {
+              const reply = this.callAgent(prompt, options);
+              tally.agents++;
+              return reply;
+            };
             const researched = validate2(
               "research",
-              await this.callAgent(
+              await dispatch(
                 researchPrompt(
                   input,
                   item,
@@ -6950,7 +6964,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             const research = researched.value;
             last = { research, verdict: null };
             const reviewed = validateVerdict(
-              await this.callAgent(reviewPrompt(item, requirements, research), {
+              await dispatch(reviewPrompt(item, requirements, research), {
                 label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
                 phase: "Research",
                 schema: toWorkflowSchema("verdict"),
@@ -6969,6 +6983,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             const unmet = unmetRequirements(verdict, requirements);
             if (verdict.pass && unmet.length === 0) {
               runtime.log(`${item.title} 第 ${round} 輪通過`);
+              tally.passed = true;
               return {
                 itemId: item.id,
                 status: "passed",
@@ -7213,6 +7228,46 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     };
   }
 
+  // src/engine/stats.ts
+  function planStats(input) {
+    const items = input.items.map((outcome) => {
+      const rounds = input.roundsOf(outcome.itemId).filter((round) => round.agents > 0);
+      return {
+        itemId: outcome.itemId,
+        status: outcome.status,
+        reused: outcome.status === "passed" && rounds.length === 0,
+        rounds: rounds.length,
+        passedFirstRound: rounds[0]?.passed ?? false,
+        agents: sum(rounds.map((round) => round.agents)),
+        wastedAgents: sum(
+          rounds.filter((round) => !round.passed).map((round) => round.agents)
+        )
+      };
+    });
+    const failedIntegrations = input.integrations - (input.itinerary === null ? 0 : 1);
+    return {
+      agents: input.agents,
+      wastedAgents: sum(items.map((item) => item.wastedAgents)) + failedIntegrations,
+      integrations: input.integrations,
+      items,
+      information: input.itinerary && countInformation(input.itinerary)
+    };
+  }
+  function countInformation(itinerary) {
+    const counts = {
+      verified: 0,
+      inferred: 0,
+      unconfirmed: 0
+    };
+    forEachProvenance(itinerary, ({ status }) => {
+      counts[status]++;
+    });
+    return counts;
+  }
+  function sum(values) {
+    return values.reduce((total, value) => total + value, 0);
+  }
+
   // src/engine/plan.ts
   var defaultPlanLimits = {
     ...defaultLimits,
@@ -7225,17 +7280,28 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
     const correctedInput = revision ? { ...input, requirements: revision.requirements } : input;
     const session = new ResearchSession(runtime, correctedInput, limits);
+    let integrations = 0;
+    const withStats = (outcome, itinerary = null) => ({
+      ...outcome,
+      stats: planStats({
+        agents: session.agentsUsed,
+        integrations,
+        items: outcome.items,
+        roundsOf: (itemId) => session.roundsOf(itemId),
+        itinerary
+      })
+    });
     const researched = session.summarize(
       revision ? revision.merge(await session.research(revision.targets)) : await session.research(session.allItems())
     );
-    if (researched.status !== "all-passed") return researched;
+    if (researched.status !== "all-passed") return withStats(researched);
     let items = researched.items;
     let unresolved = [];
     let lastIntegration = null;
     for (let pass = 1; pass <= limits.maxIntegrationPasses; pass++) {
       let output;
       try {
-        output = await session.callAgent(
+        const reply = session.callAgent(
           integrationPrompt(correctedInput, items, unresolved),
           {
             label: `統整：第 ${pass} 次`,
@@ -7244,9 +7310,11 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
             effort: "high"
           }
         );
+        integrations++;
+        output = await reply;
       } catch (error2) {
         if (!(error2 instanceof AgentLimitReached)) throw error2;
-        return session.limitReached(items);
+        return withStats(session.limitReached(items));
       }
       const integrated = validate2("integration", output);
       if (!integrated.ok) {
@@ -7258,13 +7326,16 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       const review = reviewIntegration(correctedInput, items, lastIntegration);
       if (review.unresolved.length === 0) {
         runtime.log(`第 ${pass} 次統整完成`);
-        return {
-          status: "ready",
-          agentsUsed: session.agentsUsed,
-          itinerary: lastIntegration.itinerary,
-          items,
-          assumptions: review.assumptions
-        };
+        return withStats(
+          {
+            status: "ready",
+            agentsUsed: session.agentsUsed,
+            itinerary: lastIntegration.itinerary,
+            items,
+            assumptions: review.assumptions
+          },
+          lastIntegration.itinerary
+        );
       }
       unresolved = review.unresolved;
       if (pass === limits.maxIntegrationPasses) continue;
@@ -7279,17 +7350,17 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         (passed) => rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed
       );
       const summary = session.summarize(merged);
-      if (summary.status !== "all-passed") return summary;
+      if (summary.status !== "all-passed") return withStats(summary);
       items = summary.items;
     }
     runtime.log(`統整 ${limits.maxIntegrationPasses} 次仍有缺漏，請擁有者決定`);
-    return {
+    return withStats({
       status: "needs-owner-decision",
       agentsUsed: session.agentsUsed,
       items,
       unresolved,
       lastIntegration
-    };
+    });
   }
   function resolvePlanLimits(given = {}) {
     return {

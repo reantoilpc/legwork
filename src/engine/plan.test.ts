@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { toWorkflowSchema } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
@@ -459,6 +461,46 @@ describe("擁有者修正假設", () => {
 		]);
 		expect(result.items[0]).toEqual(previous.items[0]);
 		expect(result.items[1]?.research).toEqual(researchFor("restaurants", 1));
+	});
+
+	it("統計中沿用上次結果的項目標為沿用，這次的 agent 與輪數都是 0", async () => {
+		const { run } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		const result = expectStatus(
+			await run({ revise: correctHotelArea }),
+			"ready",
+		);
+
+		const rerun = (itemId: string) => ({
+			itemId,
+			status: "passed",
+			reused: false,
+			rounds: 1,
+			passedFirstRound: true,
+			agents: 2,
+			wastedAgents: 0,
+		});
+		expect(result.stats).toMatchObject({
+			agents: 5,
+			wastedAgents: 0,
+			integrations: 1,
+			items: [
+				{
+					itemId: "attractions",
+					status: "passed",
+					reused: true,
+					rounds: 0,
+					passedFirstRound: false,
+					agents: 0,
+					wastedAgents: 0,
+				},
+				rerun("restaurants"),
+				rerun("lodging"),
+			],
+		});
 	});
 
 	it("更正內容轉成擁有者已確認的需求，重跑的研究員、審核員與統整員都看得到", async () => {
@@ -928,5 +970,288 @@ describe("統整與重查的 agent 上限", () => {
 				.map((item) => item.status),
 		).toEqual(["passed", "passed"]);
 		expect(count(calls, "integrate")).toBe(1);
+	});
+});
+
+describe("規劃統計", () => {
+	it("ready 時記錄每個項目的輪數、是否通過與 agent 數，以及整次的 agent 總數與統整次數", async () => {
+		const { run } = runtime({
+			review: { restaurants: [failing("restaurants"), passing("restaurants")] },
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.stats).toEqual({
+			agents: 9,
+			wastedAgents: 2,
+			integrations: 1,
+			items: [
+				{
+					itemId: "attractions",
+					status: "passed",
+					reused: false,
+					rounds: 1,
+					passedFirstRound: true,
+					agents: 2,
+					wastedAgents: 0,
+				},
+				{
+					itemId: "restaurants",
+					status: "passed",
+					reused: false,
+					rounds: 2,
+					passedFirstRound: false,
+					agents: 4,
+					wastedAgents: 2,
+				},
+				{
+					itemId: "lodging",
+					status: "passed",
+					reused: false,
+					rounds: 1,
+					passedFirstRound: true,
+					agents: 2,
+					wastedAgents: 0,
+				},
+			],
+			information: { verified: 0, inferred: 0, unconfirmed: 0 },
+		});
+	});
+});
+
+describe("規劃統計：行程資料的資訊狀態", () => {
+	it("ready 時計算實用資訊、待辦、時間表與雨天備案中各資訊狀態的筆數", async () => {
+		// 3 筆實用資訊、2 筆待辦、5 段時間表與 1 個雨天備案
+		const tokyoFamily = JSON.parse(
+			readFileSync(
+				join(
+					import.meta.dirname,
+					"../../fixtures/contracts/itinerary/valid/tokyo-family.json",
+				),
+				"utf8",
+			),
+		) as Itinerary;
+		const { run } = runtime({
+			integrate: [integration({ itinerary: tokyoFamily })],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.stats.information).toEqual({
+			verified: 8,
+			inferred: 2,
+			unconfirmed: 1,
+		});
+	});
+});
+
+describe("規劃統計：各種情境", () => {
+	function passedOnce(itemId: string) {
+		return {
+			itemId,
+			status: "passed",
+			reused: false,
+			rounds: 1,
+			passedFirstRound: true,
+			agents: 2,
+			wastedAgents: 0,
+		};
+	}
+
+	/** 各項目與統整的 agent 數加起來要等於整次的 agent 總數，沒有漏記或重複記。 */
+	function expectBalanced(result: PlanResult) {
+		const { stats } = result;
+		expect(
+			stats.items.reduce((total, item) => total + item.agents, 0) +
+				stats.integrations,
+		).toBe(stats.agents);
+		expect(stats.agents).toBe(result.agentsUsed);
+	}
+
+	it("統整退回重查的項目，重查的輪接著算，沒產出行程的那次統整算無效花費", async () => {
+		const { run } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "lodging", problem: "離景點太遠" }] }),
+				integration(),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.stats).toMatchObject({
+			agents: 10,
+			wastedAgents: 1,
+			integrations: 2,
+			items: [
+				passedOnce("attractions"),
+				passedOnce("restaurants"),
+				{ ...passedOnce("lodging"), rounds: 2, agents: 4 },
+			],
+		});
+		expectBalanced(result);
+	});
+
+	it("項目卡住時，沒通過的每一輪都算無效花費，沒有行程所以不計資訊狀態", async () => {
+		const { run } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		expect(result.stats).toEqual({
+			agents: 10,
+			wastedAgents: 6,
+			integrations: 0,
+			items: [
+				passedOnce("attractions"),
+				{
+					itemId: "restaurants",
+					status: "stuck",
+					reused: false,
+					rounds: 3,
+					passedFirstRound: false,
+					agents: 6,
+					wastedAgents: 6,
+				},
+				passedOnce("lodging"),
+			],
+			information: null,
+		});
+		expectBalanced(result);
+	});
+
+	it("研究員沒回傳合格結果的那一輪只派出研究員，也算無效花費", async () => {
+		const { run } = runtime({
+			research: { restaurants: [null, researchFor("restaurants", 2)] },
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.stats.items[1]).toEqual({
+			itemId: "restaurants",
+			status: "passed",
+			reused: false,
+			rounds: 2,
+			passedFirstRound: false,
+			agents: 3,
+			wastedAgents: 1,
+		});
+		expect(result.stats.wastedAgents).toBe(1);
+		expectBalanced(result);
+	});
+
+	it("研究時撞到 agent 上限，被中斷的那一輪只計已派出的 agent", async () => {
+		const { run } = runtime();
+
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 3 } }),
+			"agent-limit-reached",
+		);
+
+		const interrupted = (itemId: string) => ({
+			itemId,
+			status: "interrupted",
+			reused: false,
+			rounds: 1,
+			passedFirstRound: false,
+			agents: 1,
+			wastedAgents: 1,
+		});
+		expect(result.stats).toEqual({
+			agents: 3,
+			wastedAgents: 3,
+			integrations: 0,
+			items: [
+				interrupted("attractions"),
+				interrupted("restaurants"),
+				interrupted("lodging"),
+			],
+			information: null,
+		});
+		expectBalanced(result);
+	});
+
+	it("重查時撞到 agent 上限，沒派出 agent 的那一輪不算", async () => {
+		const { run } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "lodging", problem: "離景點太遠" }] }),
+			],
+		});
+
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 7 } }),
+			"agent-limit-reached",
+		);
+
+		expect(result.stats).toMatchObject({
+			agents: 7,
+			wastedAgents: 1,
+			integrations: 1,
+			items: [
+				passedOnce("attractions"),
+				passedOnce("restaurants"),
+				{ ...passedOnce("lodging"), status: "interrupted" },
+			],
+		});
+		expectBalanced(result);
+	});
+
+	it("統整員沒回傳合格結果時，那次統整算無效花費", async () => {
+		const { run } = runtime({ integrate: [null, integration()] });
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.stats).toMatchObject({
+			agents: 8,
+			wastedAgents: 1,
+			integrations: 2,
+		});
+		expectBalanced(result);
+	});
+
+	it("統整用完次數仍有缺漏時，每次統整都算無效花費", async () => {
+		const { run } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "*", problem: "動線衝突" }] }),
+			],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.stats).toMatchObject({
+			agents: 8,
+			wastedAgents: 2,
+			integrations: 2,
+			information: null,
+		});
+		expectBalanced(result);
+	});
+
+	it("研究流程異常中止的項目，已派出的 agent 照算", async () => {
+		let researched = false;
+		const { run } = runtime({
+			review: {
+				restaurants: [
+					() => {
+						researched = true;
+						return Promise.reject(new Error("連線中斷"));
+					},
+				],
+			},
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		expect(researched).toBe(true);
+		expect(result.stats.items[1]).toEqual({
+			itemId: "restaurants",
+			status: "stuck",
+			reused: false,
+			rounds: 1,
+			passedFirstRound: false,
+			agents: 2,
+			wastedAgents: 2,
+		});
+		expectBalanced(result);
 	});
 });

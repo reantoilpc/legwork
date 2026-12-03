@@ -226,6 +226,16 @@ describe("以 Workflow 執行打包產物", () => {
 		expect(result).toMatchObject({
 			status: "ready",
 			itinerary: integration.itinerary,
+			stats: {
+				agents: 5,
+				wastedAgents: 0,
+				integrations: 1,
+				items: [
+					{ itemId: "sights", status: "passed", rounds: 1, agents: 2 },
+					{ itemId: "restaurants", status: "passed", rounds: 1, agents: 2 },
+				],
+				information: { verified: 0, inferred: 0, unconfirmed: 0 },
+			},
 		});
 		const declared = parseMeta().phases.map((phase) => phase.title);
 		expect([...phases].sort()).toEqual([...declared].sort());
@@ -266,7 +276,17 @@ describe("以 Workflow 執行打包產物", () => {
 			},
 		});
 
-		expect(result).toMatchObject({ status: "ready", assumptions: [] });
+		expect(result).toMatchObject({
+			status: "ready",
+			assumptions: [],
+			stats: {
+				agents: 3,
+				items: [
+					{ itemId: "sights", reused: true, rounds: 0, agents: 0 },
+					{ itemId: "restaurants", reused: false, rounds: 1, agents: 2 },
+				],
+			},
+		});
 		expect(calls).toEqual([
 			"研究：餐廳（restaurants）第 1 輪",
 			"審核：餐廳（restaurants）第 1 輪",
@@ -288,6 +308,16 @@ describe("以 Workflow 執行打包產物", () => {
 					problems: ["補上兒童餐的來源"],
 				},
 			],
+			stats: {
+				agents: 8,
+				wastedAgents: 6,
+				integrations: 0,
+				items: [
+					{ itemId: "sights", status: "passed", agents: 2 },
+					{ itemId: "restaurants", status: "stuck", rounds: 3, agents: 6 },
+				],
+				information: null,
+			},
 		});
 	});
 
@@ -302,6 +332,7 @@ describe("以 Workflow 執行打包產物", () => {
 		expect(result).toMatchObject({
 			status: "agent-limit-reached",
 			agentsUsed: 3,
+			stats: { agents: 3, integrations: 0, information: null },
 		});
 		expect(calls).toHaveLength(3);
 	});

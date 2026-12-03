@@ -12,6 +12,7 @@ import type {
 } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import type { RoundTally } from "./stats.js";
 
 export interface AgentOptions {
 	/** 含研究項目 id，進度畫面與呼叫端靠它辨識項目。 */
@@ -119,6 +120,7 @@ export async function runResearchReview(
 /** 一次規劃共用的 agent 計數與輸入；統整後退回重查也用同一個，才不會繞過上限。 */
 export class ResearchSession {
 	private used = 0;
+	private readonly rounds = new Map<string, RoundTally[]>();
 
 	constructor(
 		private readonly runtime: WorkflowRuntime,
@@ -137,6 +139,11 @@ export class ResearchSession {
 		if (this.used >= this.limits.maxAgents) throw new AgentLimitReached();
 		this.used++;
 		return this.runtime.agent(prompt, options);
+	}
+
+	/** 這次規劃中該項目各輪的 agent 數，依時間順序；統整退回重查的輪接在後面。 */
+	roundsOf(itemId: string): RoundTally[] {
+		return this.rounds.get(itemId) ?? [];
 	}
 
 	allItems(): ResearchTarget[] {
@@ -193,11 +200,20 @@ export class ResearchSession {
 			let problems = initialProblems;
 			// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
 			const ownerQuestions = new Set<string>();
+			const tallies = this.rounds.get(item.id) ?? [];
+			this.rounds.set(item.id, tallies);
 			try {
 				for (let round = 1; round <= limits.maxRounds; round++) {
+					const tally: RoundTally = { agents: 0, passed: false };
+					tallies.push(tally);
+					const dispatch = (prompt: string, options: AgentOptions) => {
+						const reply = this.callAgent(prompt, options);
+						tally.agents++;
+						return reply;
+					};
 					const researched: ValidationResult<"research"> = validate(
 						"research",
-						await this.callAgent(
+						await dispatch(
 							researchPrompt(
 								input,
 								item,
@@ -221,7 +237,7 @@ export class ResearchSession {
 					last = { research, verdict: null };
 
 					const reviewed = validateVerdict(
-						await this.callAgent(reviewPrompt(item, requirements, research), {
+						await dispatch(reviewPrompt(item, requirements, research), {
 							label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 							phase: "Research",
 							schema: toWorkflowSchema("verdict"),
@@ -241,6 +257,7 @@ export class ResearchSession {
 					const unmet = unmetRequirements(verdict, requirements);
 					if (verdict.pass && unmet.length === 0) {
 						runtime.log(`${item.title} 第 ${round} 輪通過`);
+						tally.passed = true;
 						return {
 							itemId: item.id,
 							status: "passed",
