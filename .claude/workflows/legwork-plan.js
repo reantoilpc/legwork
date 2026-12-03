@@ -7329,21 +7329,105 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         ]
       },
       targets,
-      merge: (rerun) => {
-        const reused = [];
-        const items = pack.items.flatMap((item) => {
-          const fresh = rerun.find(({ itemId }) => itemId === item.id);
-          if (fresh) return [fresh];
-          const previous = revision.previous.items.find(
-            ({ itemId }) => itemId === item.id
-          );
-          if (!previous) return [];
-          reused.push(item.id);
-          return [previous];
-        });
-        return { items, reused };
-      }
+      merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun)
     };
+  }
+  function mergeRerun(pack, previousItems, rerun) {
+    const reused = [];
+    const items = pack.items.flatMap((item) => {
+      const fresh = rerun.find(({ itemId }) => itemId === item.id);
+      if (fresh) return [fresh];
+      const previous = previousItems.find(({ itemId }) => itemId === item.id);
+      if (!previous) return [];
+      reused.push(item.id);
+      return [previous];
+    });
+    return { items, reused };
+  }
+
+  // src/engine/resume.ts
+  var maxAgeDays = 14;
+  var dayMs = 24 * 60 * 60 * 1e3;
+  function resumeIssues(pack, now, resume, revising) {
+    const issues = [];
+    if (revising) {
+      issues.push({
+        path: "resume",
+        message: "不能與 revise 同時使用：先接續卡住的規劃，拿到 ready 結果後再修正假設"
+      });
+    }
+    if (ageMs(resume.plannedAt, now) < 0) {
+      issues.push({
+        path: "resume.plannedAt",
+        message: `上次規劃時間 ${resume.plannedAt} 晚於現在時間 ${now}`
+      });
+    }
+    const itemIds = new Set(pack.items.map((item) => item.id));
+    const seen = /* @__PURE__ */ new Set();
+    resume.items.forEach(({ itemId }, index) => {
+      const path = `resume.items.${index}.itemId`;
+      if (!itemIds.has(itemId)) {
+        issues.push({ path, message: `套件沒有研究項目「${itemId}」` });
+      } else if (seen.has(itemId)) {
+        issues.push({ path, message: duplicateMessage("研究項目")(itemId) });
+      }
+      seen.add(itemId);
+    });
+    return issues;
+  }
+  function assertValidResume(pack, now, resume, revising) {
+    const issues = resumeIssues(pack, now, resume, revising);
+    if (issues.length > 0) {
+      throw new Error(
+        `接續規劃的輸入不合格：
+${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
+      );
+    }
+  }
+  function planResume(pack, requirements, resume, now) {
+    if (ageMs(resume.plannedAt, now) > maxAgeDays * dayMs) {
+      return {
+        targets: pack.items.map((item) => ({ item, problems: [], prior: null })),
+        report: { status: "expired", previousPlannedAt: resume.plannedAt },
+        merge: (rerun) => ({ items: rerun, reused: [] })
+      };
+    }
+    const changed = changedRequirements(resume.requirements, requirements);
+    const targets = pack.items.flatMap((item) => {
+      const previous = resume.items.find(({ itemId }) => itemId === item.id);
+      if (!previous) return [{ item, problems: [], prior: null }];
+      const affecting = changed.filter(
+        ({ appliesTo }) => appliesTo.includes("*") || appliesTo.includes(item.id)
+      );
+      if (affecting.length === 0) return [];
+      return [
+        {
+          item,
+          problems: affecting.map(
+            ({ id, text }) => `需求有變更：[${id}] ${text}`
+          ),
+          prior: previous.research
+        }
+      ];
+    });
+    return {
+      targets,
+      report: {
+        status: "resumed",
+        rerun: targets.map(({ item }) => item.id)
+      },
+      merge: (rerun) => mergeRerun(pack, resume.items, rerun)
+    };
+  }
+  function changedRequirements(previous, current) {
+    const before = new Map(previous.requirements.map((r) => [r.id, r]));
+    return current.requirements.filter((requirement) => {
+      const old = before.get(requirement.id);
+      return !old || old.text !== requirement.text || old.appliesTo.join("\n") !== requirement.appliesTo.join("\n");
+    });
+  }
+  function ageMs(plannedAt, now) {
+    return new Date(now).getTime() - new Date(plannedAt).getTime();
   }
 
   // src/engine/plan.ts
@@ -7354,18 +7438,25 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
   var invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
   async function runPlan(runtime, input) {
     const limits = resolvePlanLimits(input.limits);
+    if (input.resume) {
+      assertValidResume(input.pack, input.now, input.resume, !!input.revise);
+    }
     if (input.revise) assertValidRevision(input.pack, input.revise);
     const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
     const correctedInput = revision ? { ...input, requirements: revision.requirements } : input;
+    const resumed = input.resume && planResume(input.pack, input.requirements, input.resume, input.now);
+    const partial2 = revision ?? resumed;
     const session = new ResearchSession(runtime, correctedInput, limits);
     const withStats = (outcome, itinerary = null) => ({
       ...outcome,
-      stats: session.ledger.stats(outcome.items, itinerary)
+      stats: session.ledger.stats(outcome.items, itinerary),
+      plannedAt: input.now,
+      ...resumed && { resume: resumed.report }
     });
     const researched = session.summarize(await researchAll());
     async function researchAll() {
-      if (!revision) return session.research(session.allItems());
-      const merged = revision.merge(await session.research(revision.targets));
+      if (!partial2) return session.research(session.allItems());
+      const merged = partial2.merge(await session.research(partial2.targets));
       session.ledger.markReused(merged.reused);
       return merged.items;
     }
@@ -7657,21 +7748,21 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       maxAgents: number2().int().positive().optional(),
       maxIntegrationPasses: number2().int().positive().optional()
     }).optional(),
-    revise: unknown().optional()
+    revise: unknown().optional(),
+    resume: unknown().optional()
+  });
+  var PassedItemShape = strictObject({
+    itemId: Id,
+    status: literal("passed"),
+    rounds: number2().int().positive(),
+    research: unknown(),
+    verdict: unknown(),
+    assumptions: array(ReviewAssumption),
+    suggestions: array(Assumption)
   });
   var RevisionShape = strictObject({
     previous: strictObject({
-      items: array(
-        strictObject({
-          itemId: Id,
-          status: literal("passed"),
-          rounds: number2().int().positive(),
-          research: unknown(),
-          verdict: unknown(),
-          assumptions: array(ReviewAssumption),
-          suggestions: array(Assumption)
-        })
-      ),
+      items: array(PassedItemShape),
       assumptions: array(PlanAssumption)
     }),
     corrections: array(
@@ -7680,6 +7771,11 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
         correction: NonEmptyText
       })
     )
+  });
+  var ResumeShape = strictObject({
+    plannedAt: Timestamp,
+    requirements: unknown(),
+    items: array(PassedItemShape)
   });
   function parseArgs(args) {
     const shape = ArgsShape.safeParse(args);
@@ -7690,14 +7786,23 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       shape.success ? shape.data.revise : void 0,
       pack.ok ? pack.value : void 0
     );
-    if (!shape.success || !requirements.ok || !pack.ok || !revision.ok) {
+    const resume = parseResume(
+      shape.success ? shape.data.resume : void 0,
+      pack.ok && shape.success ? {
+        pack: pack.value,
+        now: shape.data.now,
+        revising: shape.data.revise !== void 0
+      } : void 0
+    );
+    if (!shape.success || !requirements.ok || !pack.ok || !revision.ok || !resume.ok) {
       const problems = [
         ...shape.success ? [] : shape.error.issues.map(
           (issue2) => problemLine(issue2.path.map(String), issue2.message)
         ),
         ...requirements.ok ? [] : issueLines("requirements", requirements.issues),
         ...pack.ok ? [] : issueLines("pack", pack.issues),
-        ...revision.ok ? [] : revision.problems
+        ...revision.ok ? [] : revision.problems,
+        ...resume.ok ? [] : resume.problems
       ];
       throw new Error(
         `Workflow 輸入不合格：
@@ -7709,7 +7814,8 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       pack: pack.value,
       now: shape.data.now,
       limits: shape.data.limits,
-      ...revision.value && { revise: revision.value }
+      ...revision.value && { revise: revision.value },
+      ...resume.value && { resume: resume.value }
     };
   }
   function parseRevision(raw, pack) {
@@ -7724,23 +7830,15 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       };
     }
     const problems = [];
-    const items = shape.data.previous.items.map((item, index) => {
-      const prefix = `revise.previous.items.${index}`;
-      const research = validate2("research", item.research);
-      const verdict = validate2("verdict", item.verdict);
-      if (!research.ok) {
-        problems.push(...issueLines(`${prefix}.research`, research.issues));
-      }
-      if (!verdict.ok) {
-        problems.push(...issueLines(`${prefix}.verdict`, verdict.issues));
-      }
-      return research.ok && verdict.ok ? { ...item, research: research.value, verdict: verdict.value } : null;
-    });
     const value = {
       ...shape.data,
       previous: {
         ...shape.data.previous,
-        items: items.filter((item) => item !== null)
+        items: parsePassedItems(
+          shape.data.previous.items,
+          "revise.previous.items",
+          problems
+        )
       }
     };
     if (pack && problems.length === 0) {
@@ -7751,6 +7849,52 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       );
     }
     return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
+  }
+  function parseResume(raw, context) {
+    if (raw === void 0) return { ok: true, value: void 0 };
+    const shape = ResumeShape.safeParse(raw);
+    if (!shape.success) {
+      return {
+        ok: false,
+        problems: shape.error.issues.map(
+          (issue2) => problemLine(["resume", ...issue2.path.map(String)], issue2.message)
+        )
+      };
+    }
+    const problems = [];
+    const requirements = validate2("requirements", shape.data.requirements);
+    if (!requirements.ok) {
+      problems.push(...issueLines("resume.requirements", requirements.issues));
+    }
+    const items = parsePassedItems(shape.data.items, "resume.items", problems);
+    if (!requirements.ok || problems.length > 0) return { ok: false, problems };
+    const value = {
+      plannedAt: shape.data.plannedAt,
+      requirements: requirements.value,
+      items
+    };
+    if (context) {
+      problems.push(
+        ...resumeIssues(context.pack, context.now, value, context.revising).map(
+          ({ path, message }) => problemLine([path], message)
+        )
+      );
+    }
+    return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
+  }
+  function parsePassedItems(items, field, problems) {
+    return items.flatMap((item, index) => {
+      const prefix = `${field}.${index}`;
+      const research = validate2("research", item.research);
+      const verdict = validate2("verdict", item.verdict);
+      if (!research.ok) {
+        problems.push(...issueLines(`${prefix}.research`, research.issues));
+      }
+      if (!verdict.ok) {
+        problems.push(...issueLines(`${prefix}.verdict`, verdict.issues));
+      }
+      return research.ok && verdict.ok ? [{ ...item, research: research.value, verdict: verdict.value }] : [];
+    });
   }
   function issueLines(field, issues) {
     return issues.map(

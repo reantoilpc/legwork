@@ -17,6 +17,12 @@ import {
 	resolvePositiveLimit,
 	type WorkflowRuntime,
 } from "./research-review.js";
+import {
+	assertValidResume,
+	planResume,
+	type Resume,
+	type ResumeReport,
+} from "./resume.js";
 import { assertValidRevision, planRevision, type Revision } from "./revise.js";
 import type { Dispatch, PlanStats } from "./stats.js";
 
@@ -33,6 +39,7 @@ export const defaultPlanLimits: PlanLimits = {
 export interface PlanInput extends Omit<ResearchReviewInput, "limits"> {
 	limits?: Partial<PlanLimits>;
 	revise?: Revision;
+	resume?: Resume;
 }
 
 /** 統整後仍未解決的問題；itemId 為「*」表示無法歸屬單一研究項目。 */
@@ -41,8 +48,15 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
-/** agent 數只在 stats；每一種結果都附上由引擎計數的統計。 */
-export type PlanResult = PlanOutcome & { stats: PlanStats };
+/**
+ * agent 數只在 stats；每一種結果都附上由引擎計數的統計。
+ * plannedAt 是這次的 now，下次接續時用來判斷是否過期；只有接續時才有 resume。
+ */
+export type PlanResult = PlanOutcome & {
+	stats: PlanStats;
+	plannedAt: string;
+	resume?: ResumeReport;
+};
 
 type PlanOutcome =
 	| {
@@ -69,6 +83,9 @@ export async function runPlan(
 	input: PlanInput,
 ): Promise<PlanResult> {
 	const limits = resolvePlanLimits(input.limits);
+	if (input.resume) {
+		assertValidResume(input.pack, input.now, input.resume, !!input.revise);
+	}
 	if (input.revise) assertValidRevision(input.pack, input.revise);
 	const revision =
 		input.revise && planRevision(input.pack, input.requirements, input.revise);
@@ -76,6 +93,10 @@ export async function runPlan(
 	const correctedInput = revision
 		? { ...input, requirements: revision.requirements }
 		: input;
+	const resumed =
+		input.resume &&
+		planResume(input.pack, input.requirements, input.resume, input.now);
+	const partial = revision ?? resumed;
 	const session = new ResearchSession(runtime, correctedInput, limits);
 	const withStats = (
 		outcome: PlanOutcome,
@@ -83,11 +104,13 @@ export async function runPlan(
 	): PlanResult => ({
 		...outcome,
 		stats: session.ledger.stats(outcome.items, itinerary),
+		plannedAt: input.now,
+		...(resumed && { resume: resumed.report }),
 	});
 	const researched = session.summarize(await researchAll());
 	async function researchAll() {
-		if (!revision) return session.research(session.allItems());
-		const merged = revision.merge(await session.research(revision.targets));
+		if (!partial) return session.research(session.allItems());
+		const merged = partial.merge(await session.research(partial.targets));
 		session.ledger.markReused(merged.reused);
 		return merged.items;
 	}

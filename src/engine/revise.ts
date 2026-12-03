@@ -157,19 +157,24 @@ export function planRevision(
 			],
 		},
 		targets,
-		merge: (rerun) => {
-			const reused: string[] = [];
-			const items = pack.items.flatMap((item): ItemOutcome[] => {
-				const fresh = rerun.find(({ itemId }) => itemId === item.id);
-				if (fresh) return [fresh];
-				const previous = revision.previous.items.find(
-					({ itemId }) => itemId === item.id,
-				);
-				if (!previous) return [];
-				reused.push(item.id);
-				return [previous];
-			});
-			return { items, reused };
-		},
+		merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun),
 	};
+}
+
+/** 依 pack 項目順序，有重跑結果就用重跑的，否則沿用上次通過的結果。 */
+export function mergeRerun(
+	pack: PackDefinition,
+	previousItems: PassedItem[],
+	rerun: ItemOutcome[],
+): { items: ItemOutcome[]; reused: string[] } {
+	const reused: string[] = [];
+	const items = pack.items.flatMap((item): ItemOutcome[] => {
+		const fresh = rerun.find(({ itemId }) => itemId === item.id);
+		if (fresh) return [fresh];
+		const previous = previousItems.find(({ itemId }) => itemId === item.id);
+		if (!previous) return [];
+		reused.push(item.id);
+		return [previous];
+	});
+	return { items, reused };
 }

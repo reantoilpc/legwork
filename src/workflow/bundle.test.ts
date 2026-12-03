@@ -334,6 +334,69 @@ describe("以 Workflow 執行打包產物", () => {
 		]);
 	});
 
+	it("回答卡住的問題後接續規劃，只重跑卡住的項目，沿用已通過的項目", async () => {
+		const first = fakeAgent(["restaurants"]);
+		const stuck = (await runWorkflow(first.agent, validArgs)) as {
+			status: string;
+			plannedAt: string;
+			items: { status: string }[];
+		};
+		expect(stuck.status).toBe("needs-owner-input");
+		const { agent, calls } = fakeAgent();
+
+		const result = await runWorkflow(agent, {
+			...validArgs,
+			now: "2027-03-21T09:00:00+08:00",
+			resume: {
+				plannedAt: stuck.plannedAt,
+				requirements,
+				items: stuck.items.filter((item) => item.status === "passed"),
+			},
+		});
+
+		expect(result).toMatchObject({
+			status: "ready",
+			plannedAt: "2027-03-21T09:00:00+08:00",
+			resume: { status: "resumed", rerun: ["restaurants"] },
+			stats: {
+				agents: 3,
+				items: [
+					{ itemId: "sights", reused: true, agents: 0 },
+					{ itemId: "restaurants", reused: false, agents: 2 },
+				],
+			},
+		});
+		expect(calls).toEqual([
+			"研究：餐廳（restaurants）第 1 輪",
+			"審核：餐廳（restaurants）第 1 輪",
+			"統整：第 1 次",
+		]);
+	});
+
+	it("接續時上次規劃已超過 14 天，整份重新規劃", async () => {
+		const first = fakeAgent(["restaurants"]);
+		const stuck = (await runWorkflow(first.agent, validArgs)) as {
+			items: { status: string }[];
+		};
+		const { agent, calls } = fakeAgent();
+
+		const result = await runWorkflow(agent, {
+			...validArgs,
+			now: "2027-04-04T09:00:00+08:00",
+			resume: {
+				plannedAt: validArgs.now,
+				requirements,
+				items: stuck.items.filter((item) => item.status === "passed"),
+			},
+		});
+
+		expect(result).toMatchObject({
+			status: "ready",
+			resume: { status: "expired", previousPlannedAt: validArgs.now },
+		});
+		expect(calls).toHaveLength(5);
+	});
+
 	it("有項目一直審核不通過時回傳需要擁有者回答的問題", async () => {
 		const { agent } = fakeAgent(["restaurants"]);
 
@@ -429,6 +492,70 @@ describe("以 Workflow 執行打包產物", () => {
 				},
 			},
 			"args.revise.corrections.0.assumptionId",
+		],
+		[
+			"接續的上次需求清單不合格",
+			{
+				...validArgs,
+				resume: {
+					plannedAt: validArgs.now,
+					requirements: { ...requirements, requirements: [] },
+					items: [],
+				},
+			},
+			"args.resume.requirements.requirements",
+		],
+		[
+			"接續的上次規劃時間沒有時區",
+			{
+				...validArgs,
+				resume: { plannedAt: "2027-03-19T09:00:00", requirements, items: [] },
+			},
+			"args.resume.plannedAt",
+		],
+		[
+			"接續的上次項目不合格",
+			{
+				...validArgs,
+				resume: {
+					plannedAt: validArgs.now,
+					requirements,
+					items: [
+						{
+							itemId: "sights",
+							status: "passed",
+							rounds: 1,
+							research: research("sights"),
+							verdict: { pass: true },
+							assumptions: [],
+							suggestions: [],
+						},
+					],
+				},
+			},
+			"args.resume.items.0.verdict.checks",
+		],
+		[
+			"接續的上次項目不在套件中",
+			{
+				...validArgs,
+				resume: {
+					plannedAt: validArgs.now,
+					requirements,
+					items: [
+						{
+							itemId: "tickets",
+							status: "passed",
+							rounds: 1,
+							research: research("tickets"),
+							verdict: verdict("sights", true),
+							assumptions: [],
+							suggestions: [],
+						},
+					],
+				},
+			},
+			"args.resume.items.0.itemId",
 		],
 	])("%s時丟出列出問題的錯誤，且不派 agent", async (_case, args, path) => {
 		const { agent, calls } = fakeAgent();
