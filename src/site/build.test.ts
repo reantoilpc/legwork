@@ -36,6 +36,7 @@ describe("建置行程網站", () => {
 
 		expect(await readdir(outDir)).toEqual(["index.html"]);
 		const html = await readFile(join(outDir, "index.html"), "utf8");
+		// 檔案以 doctype 宣告開頭
 		expect(html).toMatch(/^<!doctype html>/);
 		expect(html).toContain("上野動物園");
 	});
@@ -47,6 +48,7 @@ describe("建置行程網站", () => {
 		await expect(buildSite(input, outDir)).rejects.toThrow(
 			/days\.0\.timeline\.0\.end：結束時間早於開始時間/,
 		);
+		// 輸出目錄不存在的錯誤碼
 		await expect(readdir(outDir)).rejects.toThrow(/ENOENT/);
 	});
 

@@ -33,11 +33,13 @@ function visibleText(html: string): string {
 			.replace(/<script[\s\S]*?<\/script>/g, "")
 			// 任一 HTML 標籤
 			.replace(/<[^>]+>/g, " ")
+			// 還原 html.ts 跳脫的 5 個字元（&amp; 最後還原，避免二次還原）
 			.replace(/&lt;/g, "<")
 			.replace(/&gt;/g, ">")
 			.replace(/&quot;/g, '"')
 			.replace(/&#39;/g, "'")
 			.replace(/&amp;/g, "&")
+			// 連續空白
 			.replace(/\s+/g, " ")
 	);
 }
@@ -122,6 +124,7 @@ describe("行程網站首頁", () => {
 		"with-assumptions.json",
 	])("%s 的頁面不含任何 JavaScript", (name) => {
 		for (const page of renderSite(loadItinerary(name))) {
+			// script 標籤、行內事件屬性（on…=）或 javascript: 網址
 			expect(page.html).not.toMatch(/<script|\son[a-z]+=|javascript:/i);
 		}
 	});
