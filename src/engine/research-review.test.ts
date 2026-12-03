@@ -91,6 +91,21 @@ function failing(
 	};
 }
 
+/** 每輪阻擋問題少一條，不會被當成沒有進展而提早停；最後一輪只剩「補上營業時間的來源」。 */
+function improving(itemId: string, rounds: number): ReviewVerdict[] {
+	return Array.from({ length: rounds }, (_, index) =>
+		failing(itemId, {
+			fixes: [
+				...Array.from(
+					{ length: rounds - index - 1 },
+					(_, n) => `第 ${index + 1} 輪的修正 ${n + 1}`,
+				),
+				"補上營業時間的來源",
+			],
+		}),
+	);
+}
+
 type Reply = unknown | (() => Promise<unknown>);
 
 /** 每個項目、每種角色依序回傳預先寫好的結果；用完就重複最後一個。 */
@@ -212,7 +227,9 @@ describe("研究與審核迴圈", () => {
 
 	it("預設輪數上限仍不通過就標為卡住，結果狀態為需要擁有者回答且沒有行程", async () => {
 		const { run, calls } = runtime({
-			review: { restaurants: [failing("restaurants")] },
+			review: {
+				restaurants: improving("restaurants", defaultLimits.maxRounds),
+			},
 		});
 
 		const result = await run();
@@ -227,6 +244,7 @@ describe("研究與審核迴圈", () => {
 		expect(item(result, "restaurants")).toMatchObject({
 			status: "stuck",
 			rounds: defaultLimits.maxRounds,
+			stopReason: "max-rounds",
 		});
 		expect(item(result, "attractions").status).toBe("passed");
 		expect(
@@ -238,7 +256,7 @@ describe("研究與審核迴圈", () => {
 
 	it.each([1, 5])("重查上限可由呼叫端調整為 %i 輪", async (maxRounds) => {
 		const { run, calls } = runtime({
-			review: { restaurants: [failing("restaurants")] },
+			review: { restaurants: improving("restaurants", maxRounds) },
 		});
 
 		const result = await run({ limits: { maxRounds } });
@@ -252,6 +270,114 @@ describe("研究與審核迴圈", () => {
 				(call) => call.itemId === "restaurants" && call.role === "review",
 			),
 		).toHaveLength(maxRounds);
+	});
+
+	describe("沒有進展時提早停", () => {
+		const researchRounds = (calls: { role: string; itemId: string }[]) =>
+			calls.filter(
+				(call) => call.itemId === "restaurants" && call.role === "research",
+			).length;
+
+		it("連續兩輪合格審核結果之間沒有需求變成達成、阻擋問題也沒變少時，停止重查並標明沒有進展", async () => {
+			const { run, calls } = runtime({
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({ limits: { maxRounds: 3 } });
+
+			expect(result.status).toBe("needs-owner-input");
+			expect(item(result, "restaurants")).toMatchObject({
+				status: "stuck",
+				rounds: 2,
+				stopReason: "no-progress",
+				problems: ["補上營業時間的來源"],
+			});
+			expect(researchRounds(calls)).toBe(2);
+		});
+
+		const kidMenuMet: ReviewVerdict = {
+			...failing("restaurants"),
+			checks: failing("restaurants").checks.map((check) =>
+				check.requirementId === "kid-menu" ? { ...check, met: true } : check,
+			),
+		};
+		it.each([
+			[
+				"上一輪沒達成的需求有一條變成達成",
+				[failing("restaurants"), kidMenuMet],
+			],
+			[
+				"需求變成達成，即使阻擋問題變多",
+				[
+					failing("restaurants"),
+					{ ...kidMenuMet, fixes: ["補上營業時間的來源", "補上地址"] },
+				],
+			],
+			[
+				"阻擋問題變少",
+				[
+					failing("restaurants", { fixes: ["補上營業時間的來源", "補上地址"] }),
+					failing("restaurants"),
+				],
+			],
+		] satisfies [string, ReviewVerdict[]][])(
+			"%s時算有進展，照常重查到輪數上限",
+			async (_case, rounds) => {
+				const { run, calls } = runtime({
+					review: { restaurants: [...rounds, kidMenuMet] },
+				});
+
+				const result = await run({ limits: { maxRounds: 3 } });
+
+				expect(researchRounds(calls)).toBe(3);
+				expect(item(result, "restaurants")).toMatchObject({
+					status: "stuck",
+					rounds: 3,
+					stopReason: "max-rounds",
+				});
+			},
+		);
+
+		it.each([
+			["研究員", { research: { restaurants: [research, null, research] } }],
+			[
+				"審核員",
+				{
+					review: {
+						restaurants: [failing("restaurants"), null, failing("restaurants")],
+					},
+				},
+			],
+		] satisfies [string, Script][])(
+			"中間一輪%s沒有回傳合格結果時，那一輪不參與比較，下一輪沒有比較基準而照常重查",
+			async (_case, script) => {
+				const { run, calls } = runtime({
+					review: { restaurants: [failing("restaurants")] },
+					...script,
+				});
+
+				const result = await run({ limits: { maxRounds: 4 } });
+
+				// 第 3 輪沒有基準；第 4 輪與第 3 輪比較時已用完輪數
+				expect(researchRounds(calls)).toBe(4);
+				expect(item(result, "restaurants")).toMatchObject({
+					stopReason: "max-rounds",
+				});
+			},
+		);
+
+		it("最後一輪沒有進展時算輪數用完，不算提早停", async () => {
+			const { run } = runtime({
+				review: { restaurants: [failing("restaurants")] },
+			});
+
+			const result = await run({ limits: { maxRounds: 2 } });
+
+			expect(item(result, "restaurants")).toMatchObject({
+				rounds: 2,
+				stopReason: "max-rounds",
+			});
+		});
 	});
 
 	it("審核員自稱通過但漏檢某條只適用該項目的需求時，判為不通過", async () => {
@@ -371,6 +497,7 @@ describe("研究與審核迴圈", () => {
 			expect(stuckOf(result)).toEqual([
 				{
 					itemId: "restaurants",
+					stopReason: "max-rounds",
 					questions: ["第一輪的問題", "可以接受排隊 30 分鐘嗎？"],
 					problems: ["補上營業時間的來源"],
 				},
@@ -392,6 +519,7 @@ describe("研究與審核迴圈", () => {
 			expect(stuckOf(result)).toEqual([
 				{
 					itemId: "restaurants",
+					stopReason: "max-rounds",
 					questions: [],
 					problems: ["找不到兒童餐的資料"],
 				},
@@ -440,15 +568,21 @@ describe("研究與審核迴圈", () => {
 				const result = await run({ limits: { maxRounds: 1 } });
 
 				expect(stuckOf(result)).toEqual([
-					{ itemId: "restaurants", questions: [], problems: expected },
+					{
+						itemId: "restaurants",
+						stopReason: "max-rounds",
+						questions: [],
+						problems: expected,
+					},
 				]);
 			},
 		);
 
+		const [first, second, third] = improving("restaurants", 3);
 		const earlierRounds = [
-			failing("restaurants", { questionsForOwner: ["較早的問題"] }),
-			failing("restaurants", { questionsForOwner: ["最近的問題"] }),
-			failing("restaurants"),
+			{ ...first, questionsForOwner: ["較早的問題"] },
+			{ ...second, questionsForOwner: ["最近的問題"] },
+			third,
 		];
 		it.each([
 			[
@@ -474,6 +608,7 @@ describe("研究與審核迴圈", () => {
 				expect(stuckOf(result)).toEqual([
 					{
 						itemId: "restaurants",
+						stopReason: "max-rounds",
 						questions: ["較早的問題", "最近的問題"],
 						problems: [expectedProblem],
 					},
@@ -485,16 +620,15 @@ describe("研究與審核迴圈", () => {
 			const { run } = runtime({
 				review: {
 					restaurants: [
-						failing("restaurants", { questionsForOwner: ["預算可以超支嗎？"] }),
-						failing("restaurants", {
+						{ ...first, questionsForOwner: ["預算可以超支嗎？"] },
+						{
+							...second,
 							questionsForOwner: [
 								"可以接受排隊 30 分鐘嗎？",
 								"預算可以超支嗎？",
 							],
-						}),
-						failing("restaurants", {
-							questionsForOwner: ["預算可以超支嗎？", "要訂位嗎？"],
-						}),
+						},
+						{ ...third, questionsForOwner: ["預算可以超支嗎？", "要訂位嗎？"] },
 					],
 				},
 			});
@@ -504,6 +638,7 @@ describe("研究與審核迴圈", () => {
 			expect(stuckOf(result)).toEqual([
 				{
 					itemId: "restaurants",
+					stopReason: "max-rounds",
 					questions: [
 						"預算可以超支嗎？",
 						"可以接受排隊 30 分鐘嗎？",
@@ -529,12 +664,14 @@ describe("研究與審核迴圈", () => {
 
 			expect(item(result, "restaurants")).toMatchObject({
 				status: "stuck",
+				stopReason: "aborted",
 				questions: [],
 				problems: ["研究流程異常中止，請重新規劃這個項目"],
 			});
 			expect(stuckOf(result)).toEqual([
 				{
 					itemId: "restaurants",
+					stopReason: "aborted",
 					questions: [],
 					problems: ["研究流程異常中止，請重新規劃這個項目"],
 				},
@@ -608,6 +745,7 @@ describe("研究與審核迴圈", () => {
 					status: "stuck",
 					rounds: 1,
 					questions: [question],
+					stopReason: "owner-questions-only",
 					problems: ["只剩要問擁有者的問題，重查無法解決"],
 					lastAttempt: { research, verdict: { questionsForOwner: [question] } },
 				});
@@ -633,7 +771,9 @@ describe("研究與審核迴圈", () => {
 	describe("上限輸入", () => {
 		it("明確傳入 undefined 的欄位沿用預設值", async () => {
 			const { run, calls } = runtime({
-				review: { restaurants: [failing("restaurants")] },
+				review: {
+					restaurants: improving("restaurants", defaultLimits.maxRounds),
+				},
 			});
 
 			const result = await run({
@@ -653,7 +793,7 @@ describe("研究與審核迴圈", () => {
 
 		it("明確傳入 undefined 的 maxAgents 仍受預設上限約束", async () => {
 			const { run, calls } = runtime({
-				review: { restaurants: [failing("restaurants")] },
+				review: { restaurants: improving("restaurants", 100) },
 			});
 
 			const result = await run({
@@ -709,7 +849,7 @@ describe("研究與審核迴圈", () => {
 	describe("agent 總數上限", () => {
 		it("預設上限達到時就停止並回報", async () => {
 			const { run, calls } = runtime({
-				review: { restaurants: [failing("restaurants")] },
+				review: { restaurants: improving("restaurants", 100) },
 			});
 
 			const result = await run({ limits: { maxRounds: 100 } });
@@ -721,7 +861,7 @@ describe("研究與審核迴圈", () => {
 
 		it("上限可由呼叫端調整", async () => {
 			const { run, calls } = runtime({
-				review: { restaurants: [failing("restaurants")] },
+				review: { restaurants: improving("restaurants", 100) },
 			});
 
 			const result = await run({ limits: { maxRounds: 100, maxAgents: 7 } });
@@ -795,6 +935,7 @@ describe("研究與審核迴圈", () => {
 				expect(result.stuck).toEqual([
 					{
 						itemId: "attractions",
+						stopReason: "max-rounds",
 						questions: [],
 						problems: ["補上營業時間的來源"],
 					},

@@ -230,6 +230,7 @@ function itemStats(
 		agents: 2,
 		wastedAgents: 0,
 		issues: noIssues,
+		stopReason: null,
 		...overrides,
 	};
 }
@@ -1122,9 +1123,11 @@ describe("統整與重查的 agent 上限", () => {
 
 		const result = expectStatus(await run(), "needs-owner-input");
 
+		// 退回後是新的研究審核迴圈，第 1 輪不和退回前通過的那一輪比較進展
 		expect(result.stuck).toEqual([
 			{
 				itemId: "lodging",
+				stopReason: "no-progress",
 				questions: ["可以接受步行 20 分鐘嗎"],
 				problems: ["補上營業時間的來源"],
 			},
@@ -1439,7 +1442,12 @@ describe("規劃統計", () => {
 
 	it("項目卡住時，沒通過的每一輪都算無效花費，沒有行程所以不計資訊狀態", async () => {
 		const { run, calls } = runtime({
-			review: { restaurants: [failing("restaurants")] },
+			review: {
+				restaurants: [
+					{ ...failing("restaurants"), fixes: ["補上地址", "補上電話"] },
+					failing("restaurants"),
+				],
+			},
 		});
 
 		const result = expectStatus(await run(), "needs-owner-input");
@@ -1457,6 +1465,7 @@ describe("規劃統計", () => {
 					agents: 6,
 					wastedAgents: 6,
 					issues: failingIssues("restaurants"),
+					stopReason: "max-rounds",
 				}),
 				itemStats("lodging"),
 			],
@@ -1572,6 +1581,27 @@ describe("規劃統計", () => {
 		expectBalanced(result, calls);
 	});
 
+	it("沒有進展而提早停的項目，統計標明提早停，只計實際跑過的輪", async () => {
+		const { run, calls } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		expect(result.stats.items[1]).toEqual(
+			itemStats("restaurants", {
+				status: "stuck",
+				totalRounds: 2,
+				passedFirstRound: false,
+				agents: 4,
+				wastedAgents: 4,
+				issues: failingIssues("restaurants"),
+				stopReason: "no-progress",
+			}),
+		);
+		expectBalanced(result, calls);
+	});
+
 	it("研究流程異常中止的項目，已派出的 agent 照算", async () => {
 		let researched = false;
 		const { run, calls } = runtime({
@@ -1594,6 +1624,7 @@ describe("規劃統計", () => {
 				passedFirstRound: false,
 				wastedAgents: 2,
 				issues: null,
+				stopReason: "aborted",
 			}),
 		);
 		expectBalanced(result, calls);

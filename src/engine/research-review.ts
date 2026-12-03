@@ -67,9 +67,23 @@ export interface LastAttempt {
 	verdict: ReviewVerdict | null;
 }
 
+/**
+ * 項目為什麼停下來：
+ * - `no-progress`：連續兩輪合格審核結果之間沒有進展，輪數還沒用完就停。
+ * - `max-rounds`：輪數用完仍沒通過。
+ * - `owner-questions-only`：只剩要問擁有者的問題，重查解決不了。
+ * - `aborted`：研究流程異常中止。
+ */
+export type StopReason =
+	| "no-progress"
+	| "max-rounds"
+	| "owner-questions-only"
+	| "aborted";
+
 /** 失敗原因是流程狀況，擁有者答不了，所以和要問擁有者的問題分開。 */
 export interface StuckReport {
 	itemId: string;
+	stopReason: StopReason;
 	/** 各輪審核員列出的 questionsForOwner，去重後依出現順序；可能為空。 */
 	questions: string[];
 	/** 最後一輪不通過的原因，一定不為空。 */
@@ -160,8 +174,9 @@ export class ResearchSession {
 	summarize(items: ItemOutcome[]): ResearchOutcome {
 		const stuck = items
 			.filter((outcome) => outcome.status === "stuck")
-			.map(({ itemId, questions, problems }) => ({
+			.map(({ itemId, stopReason, questions, problems }) => ({
 				itemId,
+				stopReason,
 				questions,
 				problems,
 			}));
@@ -201,6 +216,8 @@ export class ResearchSession {
 			let problems = initialProblems;
 			// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
 			const ownerQuestions = new Set<string>();
+			// 上一輪的合格審核結果；那一輪格式不合格時為 null，不拿來比較進展
+			let previousVerdict: ReviewVerdict | null = null;
 			this.ledger.researching(item.id);
 			try {
 				for (let round = 1; round <= limits.maxRounds; round++) {
@@ -230,6 +247,7 @@ export class ResearchSession {
 					);
 					last = { research: last.research, verdict: null };
 					if (!researched.ok) {
+						previousVerdict = null;
 						problems = ["研究員沒有回傳符合格式的研究結果"];
 						continue;
 					}
@@ -248,6 +266,7 @@ export class ResearchSession {
 						),
 					);
 					if (!reviewed.ok) {
+						previousVerdict = null;
 						problems = ["審核員沒有回傳符合格式的審核結果"];
 						continue;
 					}
@@ -280,21 +299,37 @@ export class ResearchSession {
 						verdict.questionsForOwner.length > 0
 					) {
 						runtime.log(`${item.title} 第 ${round} 輪只剩要問擁有者的問題`);
-						return stuck(round, ["只剩要問擁有者的問題，重查無法解決"]);
+						return stuck(round, "owner-questions-only", [
+							"只剩要問擁有者的問題，重查無法解決",
+						]);
+					}
+					problems = reviewProblems(verdict, unmet);
+					if (
+						round < limits.maxRounds &&
+						previousVerdict &&
+						!madeProgress(previousVerdict, verdict, requirements)
+					) {
+						runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
+						return stuck(round, "no-progress", problems);
 					}
 					runtime.log(`${item.title} 第 ${round} 輪未通過`);
-					problems = reviewProblems(verdict, unmet);
+					previousVerdict = verdict;
 				}
 			} catch (error) {
 				if (!(error instanceof AgentLimitReached)) throw error;
 				return { itemId: item.id, status: "interrupted", lastAttempt: last };
 			}
-			return stuck(limits.maxRounds, problems);
+			return stuck(limits.maxRounds, "max-rounds", problems);
 
-			function stuck(rounds: number, reasons: string[]): StuckItem {
+			function stuck(
+				rounds: number,
+				stopReason: StopReason,
+				reasons: string[],
+			): StuckItem {
 				return {
 					itemId: item.id,
 					status: "stuck",
+					stopReason,
 					rounds,
 					lastAttempt: last,
 					questions: [...ownerQuestions],
@@ -311,6 +346,7 @@ export class ResearchSession {
 				outcomes[index] ?? {
 					itemId: item.id,
 					status: "stuck",
+					stopReason: "aborted",
 					rounds: 0,
 					lastAttempt: noAttempt(),
 					questions: [],
@@ -423,6 +459,21 @@ function reviewAssumptions(
 		id: `${itemId}-a${index + 1}`,
 		...note,
 	}));
+}
+
+/** 上一輪沒達成的需求有一條變成達成，或阻擋問題變少，就算有進展。 */
+function madeProgress(
+	previous: ReviewVerdict,
+	current: ReviewVerdict,
+	requirements: Requirement[],
+): boolean {
+	const stillUnmet = new Set(
+		unmetRequirements(current, requirements).map((r) => r.id),
+	);
+	const newlyMet = unmetRequirements(previous, requirements).some(
+		(requirement) => !stillUnmet.has(requirement.id),
+	);
+	return newlyMet || current.fixes.length < previous.fixes.length;
 }
 
 function reviewProblems(
