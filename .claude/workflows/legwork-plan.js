@@ -6931,7 +6931,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return {
       unmetRequirements: verdict.checks.filter((check) => !check.met).length,
       fixes: verdict.fixes.length,
-      ownerQuestions: verdict.questionsForOwner.length,
+      questionsForOwner: verdict.questionsForOwner.length,
       unobtainable: verdict.unobtainable.length,
       suggestions: verdict.suggestions.length,
       assumptions: verdict.assumptions.length

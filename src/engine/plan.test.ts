@@ -237,7 +237,7 @@ function itemStats(
 const noIssues: IssueCounts = {
 	unmetRequirements: 0,
 	fixes: 0,
-	ownerQuestions: 0,
+	questionsForOwner: 0,
 	unobtainable: 0,
 	suggestions: 0,
 	assumptions: 0,
@@ -249,7 +249,7 @@ function failingIssues(itemId: string): IssueCounts {
 		...noIssues,
 		unmetRequirements: (applicable[itemId] ?? []).length,
 		fixes: 1,
-		ownerQuestions: 1,
+		questionsForOwner: 1,
 	};
 }
 
@@ -1260,7 +1260,7 @@ describe("審核問題分級", () => {
 			attractions: {
 				unmetRequirements: 0,
 				fixes: 0,
-				ownerQuestions: 0,
+				questionsForOwner: 0,
 				unobtainable: 1,
 				suggestions: 2,
 				assumptions: 1,
@@ -1268,7 +1268,7 @@ describe("審核問題分級", () => {
 			restaurants: {
 				unmetRequirements: 2,
 				fixes: 1,
-				ownerQuestions: 1,
+				questionsForOwner: 1,
 				unobtainable: 0,
 				suggestions: 0,
 				assumptions: 0,
@@ -1276,7 +1276,7 @@ describe("審核問題分級", () => {
 			lodging: {
 				unmetRequirements: 0,
 				fixes: 0,
-				ownerQuestions: 0,
+				questionsForOwner: 0,
 				unobtainable: 0,
 				suggestions: 0,
 				assumptions: 0,

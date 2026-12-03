@@ -20,11 +20,11 @@ export interface ItemStats {
 	issues: IssueCounts | null;
 }
 
-/** 欄位名稱對應審核結果；unmetRequirements 是審核員標為未達成的需求條數。 */
+/** unmetRequirements 是審核員標為未達成的需求條數，其餘欄位是審核結果同名欄位的條數。 */
 export type IssueCounts = Record<
 	| "unmetRequirements"
 	| "fixes"
-	| "ownerQuestions"
+	| "questionsForOwner"
 	| "unobtainable"
 	| "suggestions"
 	| "assumptions",
@@ -118,7 +118,7 @@ function countIssues(verdict: ReviewVerdict | null): IssueCounts | null {
 	return {
 		unmetRequirements: verdict.checks.filter((check) => !check.met).length,
 		fixes: verdict.fixes.length,
-		ownerQuestions: verdict.questionsForOwner.length,
+		questionsForOwner: verdict.questionsForOwner.length,
 		unobtainable: verdict.unobtainable.length,
 		suggestions: verdict.suggestions.length,
 		assumptions: verdict.assumptions.length,
