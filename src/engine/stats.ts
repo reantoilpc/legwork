@@ -1,34 +1,28 @@
 import { forEachProvenance, type Itinerary } from "../contracts/itinerary.js";
 import type { ItemOutcome } from "./research-review.js";
 
-/** 一輪研究審核；agents 由引擎在每次派出 agent 時計數，不採用 agent 自行回報的數字。 */
-export interface RoundTally {
-	agents: number;
-	passed: boolean;
-}
+/** 派出 agent 的歸屬：某項目的一輪研究審核，或一次統整。 */
+export type Dispatch =
+	| { kind: "round"; itemId: string; agents: number }
+	| { kind: "integration"; agents: number; succeeded: boolean };
 
 export interface ItemStats {
 	itemId: string;
 	status: ItemOutcome["status"];
-	/** 修正假設時沿用上次結果、這次沒有研究；rounds 與 agents 都是 0，不重複計入上次的花費。 */
 	reused: boolean;
-	/** 這次規劃研究了幾輪，統整退回重查的輪也算在內。 */
-	rounds: number;
-	/** 這次規劃的第 1 輪就通過審核。 */
+	/** 與 ItemOutcome 的 rounds 不同，這裡累計統整退回重查的輪。 */
+	totalRounds: number;
 	passedFirstRound: boolean;
 	agents: number;
-	/** 沒通過的那幾輪派出的 agent。 */
 	wastedAgents: number;
 }
 
 export interface PlanStats {
 	agents: number;
-	/** 各項目沒通過的那幾輪派出的 agent，加上沒產出行程的統整。 */
 	wastedAgents: number;
-	/** 派出統整員的次數。 */
 	integrations: number;
 	items: ItemStats[];
-	/** ready 時行程資料中各資訊狀態的筆數；沒有產出行程時為 null。 */
+	/** 沒有產出行程時為 null。 */
 	information: InformationCounts | null;
 }
 
@@ -37,41 +31,67 @@ export type InformationCounts = Record<
 	number
 >;
 
-export interface PlanStatsInput {
-	agents: number;
-	integrations: number;
-	items: ItemOutcome[];
-	roundsOf(itemId: string): RoundTally[];
-	itinerary: Itinerary | null;
-}
+/** 一次規劃中派出的每個 agent 歸屬到哪一輪或哪次統整；沒派出 agent 的輪或統整不留紀錄。 */
+export class DispatchLedger {
+	private readonly dispatches: Dispatch[] = [];
+	private readonly reused = new Set<string>();
 
-export function planStats(input: PlanStatsInput): PlanStats {
-	const items = input.items.map((outcome): ItemStats => {
-		const rounds = input
-			.roundsOf(outcome.itemId)
-			.filter((round) => round.agents > 0);
+	get agents(): number {
+		return sum(this.dispatches.map((dispatch) => dispatch.agents));
+	}
+
+	record(dispatch: Dispatch): void {
+		if (dispatch.agents === 0) this.dispatches.push(dispatch);
+		dispatch.agents++;
+	}
+
+	markReused(itemIds: string[]): void {
+		for (const itemId of itemIds) this.reused.add(itemId);
+	}
+
+	/** 項目重新研究後，結果就不再是沿用的。 */
+	researching(itemId: string): void {
+		this.reused.delete(itemId);
+	}
+
+	stats(outcomes: ItemOutcome[], itinerary: Itinerary | null): PlanStats {
+		const items = outcomes.map((outcome) => this.itemStats(outcome));
+		const integrations = this.dispatches.filter(
+			(dispatch) => dispatch.kind === "integration",
+		);
+		const failedIntegrations = integrations.filter(
+			(integration) => !integration.succeeded,
+		);
 		return {
-			itemId: outcome.itemId,
-			status: outcome.status,
-			reused: outcome.status === "passed" && rounds.length === 0,
-			rounds: rounds.length,
-			passedFirstRound: rounds[0]?.passed ?? false,
-			agents: sum(rounds.map((round) => round.agents)),
-			wastedAgents: sum(
-				rounds.filter((round) => !round.passed).map((round) => round.agents),
-			),
+			agents: this.agents,
+			wastedAgents:
+				sum(items.map((item) => item.wastedAgents)) +
+				sum(failedIntegrations.map((integration) => integration.agents)),
+			integrations: integrations.length,
+			items,
+			information: itinerary && countInformation(itinerary),
 		};
-	});
-	const failedIntegrations =
-		input.integrations - (input.itinerary === null ? 0 : 1);
-	return {
-		agents: input.agents,
-		wastedAgents:
-			sum(items.map((item) => item.wastedAgents)) + failedIntegrations,
-		integrations: input.integrations,
-		items,
-		information: input.itinerary && countInformation(input.itinerary),
-	};
+	}
+
+	private itemStats(outcome: ItemOutcome): ItemStats {
+		const { itemId, status } = outcome;
+		const rounds = this.dispatches.filter(
+			(dispatch) => dispatch.kind === "round" && dispatch.itemId === itemId,
+		);
+		const reused = this.reused.has(itemId);
+		// 通過的項目採用的是最後一次研究審核迴圈的最後一輪；其餘各輪（含通過後被統整退回的）都白花了
+		const adopted = status === "passed" && !reused ? rounds.at(-1) : undefined;
+		const agents = sum(rounds.map((round) => round.agents));
+		return {
+			itemId,
+			status,
+			reused,
+			totalRounds: rounds.length,
+			passedFirstRound: adopted !== undefined && rounds.length === 1,
+			agents,
+			wastedAgents: agents - (adopted?.agents ?? 0),
+		};
+	}
 }
 
 function countInformation(itinerary: Itinerary): InformationCounts {

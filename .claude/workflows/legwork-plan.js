@@ -6857,6 +6857,74 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return path.map(String).join(".");
   }
 
+  // src/engine/stats.ts
+  var DispatchLedger = class {
+    dispatches = [];
+    reused = /* @__PURE__ */ new Set();
+    get agents() {
+      return sum(this.dispatches.map((dispatch) => dispatch.agents));
+    }
+    record(dispatch) {
+      if (dispatch.agents === 0) this.dispatches.push(dispatch);
+      dispatch.agents++;
+    }
+    markReused(itemIds) {
+      for (const itemId of itemIds) this.reused.add(itemId);
+    }
+    /** 項目重新研究後，結果就不再是沿用的。 */
+    researching(itemId) {
+      this.reused.delete(itemId);
+    }
+    stats(outcomes, itinerary) {
+      const items = outcomes.map((outcome) => this.itemStats(outcome));
+      const integrations = this.dispatches.filter(
+        (dispatch) => dispatch.kind === "integration"
+      );
+      const failedIntegrations = integrations.filter(
+        (integration) => !integration.succeeded
+      );
+      return {
+        agents: this.agents,
+        wastedAgents: sum(items.map((item) => item.wastedAgents)) + sum(failedIntegrations.map((integration) => integration.agents)),
+        integrations: integrations.length,
+        items,
+        information: itinerary && countInformation(itinerary)
+      };
+    }
+    itemStats(outcome) {
+      const { itemId, status } = outcome;
+      const rounds = this.dispatches.filter(
+        (dispatch) => dispatch.kind === "round" && dispatch.itemId === itemId
+      );
+      const reused = this.reused.has(itemId);
+      const adopted = status === "passed" && !reused ? rounds.at(-1) : void 0;
+      const agents = sum(rounds.map((round) => round.agents));
+      return {
+        itemId,
+        status,
+        reused,
+        totalRounds: rounds.length,
+        passedFirstRound: adopted !== void 0 && rounds.length === 1,
+        agents,
+        wastedAgents: agents - (adopted?.agents ?? 0)
+      };
+    }
+  };
+  function countInformation(itinerary) {
+    const counts = {
+      verified: 0,
+      inferred: 0,
+      unconfirmed: 0
+    };
+    forEachProvenance(itinerary, ({ status }) => {
+      counts[status]++;
+    });
+    return counts;
+  }
+  function sum(values) {
+    return values.reduce((total, value) => total + value, 0);
+  }
+
   // src/engine/research-review.ts
   var defaultLimits = { maxRounds: 3, maxAgents: 60 };
   var ResearchSession = class {
@@ -6869,20 +6937,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     runtime;
     input;
     limits;
-    used = 0;
-    rounds = /* @__PURE__ */ new Map();
+    ledger = new DispatchLedger();
     get agentsUsed() {
-      return this.used;
+      return this.ledger.agents;
     }
-    /** 超過上限時丟出 AgentLimitReached。 */
-    callAgent(prompt, options) {
-      if (this.used >= this.limits.maxAgents) throw new AgentLimitReached();
-      this.used++;
+    /** 派出的 agent 記在 dispatch 名下；超過上限時丟出 AgentLimitReached。 */
+    callAgent(prompt, options, dispatch) {
+      if (this.ledger.agents >= this.limits.maxAgents) {
+        throw new AgentLimitReached();
+      }
+      this.ledger.record(dispatch);
       return this.runtime.agent(prompt, options);
-    }
-    /** 這次規劃中該項目各輪的 agent 數，依時間順序；統整退回重查的輪接在後面。 */
-    roundsOf(itemId) {
-      return this.rounds.get(itemId) ?? [];
     }
     allItems() {
       return this.input.pack.items.map((item) => ({
@@ -6892,7 +6957,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }));
     }
     summarize(items) {
-      const agentsUsed = this.used;
       const stuck = items.filter((outcome) => outcome.status === "stuck").map(({ itemId, questions, problems }) => ({
         itemId,
         questions,
@@ -6903,15 +6967,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }
       const passed = items.filter((outcome) => outcome.status === "passed");
       if (passed.length === items.length) {
-        return { status: "all-passed", agentsUsed, items: passed };
+        return { status: "all-passed", items: passed };
       }
-      return { status: "needs-owner-input", agentsUsed, items, stuck };
+      return { status: "needs-owner-input", items, stuck };
     }
     limitReached(items, stuck = []) {
       this.runtime.log(`agent 數量達到上限 ${this.limits.maxAgents}，停止規劃`);
       return {
         status: "agent-limit-reached",
-        agentsUsed: this.used,
         items,
         stuck
       };
@@ -6928,20 +6991,18 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         let last = { research: prior, verdict: null };
         let problems = initialProblems;
         const ownerQuestions = /* @__PURE__ */ new Set();
-        const tallies = this.rounds.get(item.id) ?? [];
-        this.rounds.set(item.id, tallies);
+        this.ledger.researching(item.id);
         try {
           for (let round = 1; round <= limits.maxRounds; round++) {
-            const tally = { agents: 0, passed: false };
-            tallies.push(tally);
-            const dispatch = (prompt, options) => {
-              const reply = this.callAgent(prompt, options);
-              tally.agents++;
-              return reply;
+            const thisRound = {
+              kind: "round",
+              itemId: item.id,
+              agents: 0
             };
+            const callAgentThisRound = (prompt, options) => this.callAgent(prompt, options, thisRound);
             const researched = validate2(
               "research",
-              await dispatch(
+              await callAgentThisRound(
                 researchPrompt(
                   input,
                   item,
@@ -6964,12 +7025,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             const research = researched.value;
             last = { research, verdict: null };
             const reviewed = validateVerdict(
-              await dispatch(reviewPrompt(item, requirements, research), {
-                label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
-                phase: "Research",
-                schema: toWorkflowSchema("verdict"),
-                effort: "high"
-              })
+              await callAgentThisRound(
+                reviewPrompt(item, requirements, research),
+                {
+                  label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
+                  phase: "Research",
+                  schema: toWorkflowSchema("verdict"),
+                  effort: "high"
+                }
+              )
             );
             if (!reviewed.ok) {
               problems = ["審核員沒有回傳符合格式的審核結果"];
@@ -6983,7 +7047,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             const unmet = unmetRequirements(verdict, requirements);
             if (verdict.pass && unmet.length === 0) {
               runtime.log(`${item.title} 第 ${round} 輪通過`);
-              tally.passed = true;
               return {
                 itemId: item.id,
                 status: "passed",
@@ -7221,51 +7284,21 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         ]
       },
       targets,
-      merge: (rerun) => pack.items.flatMap((item) => {
-        const outcome = rerun.find(({ itemId }) => itemId === item.id) ?? revision.previous.items.find(({ itemId }) => itemId === item.id);
-        return outcome ? [outcome] : [];
-      })
+      merge: (rerun) => {
+        const reused = [];
+        const items = pack.items.flatMap((item) => {
+          const fresh = rerun.find(({ itemId }) => itemId === item.id);
+          if (fresh) return [fresh];
+          const previous = revision.previous.items.find(
+            ({ itemId }) => itemId === item.id
+          );
+          if (!previous) return [];
+          reused.push(item.id);
+          return [previous];
+        });
+        return { items, reused };
+      }
     };
-  }
-
-  // src/engine/stats.ts
-  function planStats(input) {
-    const items = input.items.map((outcome) => {
-      const rounds = input.roundsOf(outcome.itemId).filter((round) => round.agents > 0);
-      return {
-        itemId: outcome.itemId,
-        status: outcome.status,
-        reused: outcome.status === "passed" && rounds.length === 0,
-        rounds: rounds.length,
-        passedFirstRound: rounds[0]?.passed ?? false,
-        agents: sum(rounds.map((round) => round.agents)),
-        wastedAgents: sum(
-          rounds.filter((round) => !round.passed).map((round) => round.agents)
-        )
-      };
-    });
-    const failedIntegrations = input.integrations - (input.itinerary === null ? 0 : 1);
-    return {
-      agents: input.agents,
-      wastedAgents: sum(items.map((item) => item.wastedAgents)) + failedIntegrations,
-      integrations: input.integrations,
-      items,
-      information: input.itinerary && countInformation(input.itinerary)
-    };
-  }
-  function countInformation(itinerary) {
-    const counts = {
-      verified: 0,
-      inferred: 0,
-      unconfirmed: 0
-    };
-    forEachProvenance(itinerary, ({ status }) => {
-      counts[status]++;
-    });
-    return counts;
-  }
-  function sum(values) {
-    return values.reduce((total, value) => total + value, 0);
   }
 
   // src/engine/plan.ts
@@ -7280,38 +7313,39 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
     const correctedInput = revision ? { ...input, requirements: revision.requirements } : input;
     const session = new ResearchSession(runtime, correctedInput, limits);
-    let integrations = 0;
     const withStats = (outcome, itinerary = null) => ({
       ...outcome,
-      stats: planStats({
-        agents: session.agentsUsed,
-        integrations,
-        items: outcome.items,
-        roundsOf: (itemId) => session.roundsOf(itemId),
-        itinerary
-      })
+      stats: session.ledger.stats(outcome.items, itinerary)
     });
-    const researched = session.summarize(
-      revision ? revision.merge(await session.research(revision.targets)) : await session.research(session.allItems())
-    );
+    const researched = session.summarize(await researchAll());
+    async function researchAll() {
+      if (!revision) return session.research(session.allItems());
+      const merged = revision.merge(await session.research(revision.targets));
+      session.ledger.markReused(merged.reused);
+      return merged.items;
+    }
     if (researched.status !== "all-passed") return withStats(researched);
     let items = researched.items;
     let unresolved = [];
     let lastIntegration = null;
     for (let pass = 1; pass <= limits.maxIntegrationPasses; pass++) {
+      const integration = {
+        kind: "integration",
+        agents: 0,
+        succeeded: false
+      };
       let output;
       try {
-        const reply = session.callAgent(
+        output = await session.callAgent(
           integrationPrompt(correctedInput, items, unresolved),
           {
             label: `統整：第 ${pass} 次`,
             phase: "Integrate",
             schema: toWorkflowSchema("integration"),
             effort: "high"
-          }
+          },
+          integration
         );
-        integrations++;
-        output = await reply;
       } catch (error2) {
         if (!(error2 instanceof AgentLimitReached)) throw error2;
         return withStats(session.limitReached(items));
@@ -7326,10 +7360,10 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       const review = reviewIntegration(correctedInput, items, lastIntegration);
       if (review.unresolved.length === 0) {
         runtime.log(`第 ${pass} 次統整完成`);
+        integration.succeeded = true;
         return withStats(
           {
             status: "ready",
-            agentsUsed: session.agentsUsed,
             itinerary: lastIntegration.itinerary,
             items,
             assumptions: review.assumptions
@@ -7356,7 +7390,6 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     runtime.log(`統整 ${limits.maxIntegrationPasses} 次仍有缺漏，請擁有者決定`);
     return withStats({
       status: "needs-owner-decision",
-      agentsUsed: session.agentsUsed,
       items,
       unresolved,
       lastIntegration

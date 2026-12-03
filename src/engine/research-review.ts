@@ -12,7 +12,7 @@ import type {
 } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
-import type { RoundTally } from "./stats.js";
+import { type Dispatch, DispatchLedger } from "./stats.js";
 
 export interface AgentOptions {
 	/** 含研究項目 id，進度畫面與呼叫端靠它辨識項目。 */
@@ -89,21 +89,21 @@ export interface InterruptedItem {
 
 export type ItemOutcome = PassedItem | StuckItem | InterruptedItem;
 
-export type ResearchReviewResult =
-	| { status: "all-passed"; agentsUsed: number; items: PassedItem[] }
+export type ResearchOutcome =
+	| { status: "all-passed"; items: PassedItem[] }
 	| {
 			status: "needs-owner-input";
-			agentsUsed: number;
 			items: ItemOutcome[];
 			stuck: StuckReport[];
 	  }
 	| {
 			status: "agent-limit-reached";
-			agentsUsed: number;
 			items: ItemOutcome[];
 			/** 撞到上限前已卡住的項目，與 needs-owner-input 一樣彙整，擁有者不必等重跑才看到。 */
 			stuck: StuckReport[];
 	  };
+
+export type ResearchReviewResult = ResearchOutcome & { agentsUsed: number };
 
 export async function runResearchReview(
 	runtime: WorkflowRuntime,
@@ -114,13 +114,13 @@ export async function runResearchReview(
 		input,
 		resolveLimits(input.limits),
 	);
-	return session.summarize(await session.research(session.allItems()));
+	const outcome = session.summarize(await session.research(session.allItems()));
+	return { ...outcome, agentsUsed: session.agentsUsed };
 }
 
 /** 一次規劃共用的 agent 計數與輸入；統整後退回重查也用同一個，才不會繞過上限。 */
 export class ResearchSession {
-	private used = 0;
-	private readonly rounds = new Map<string, RoundTally[]>();
+	readonly ledger = new DispatchLedger();
 
 	constructor(
 		private readonly runtime: WorkflowRuntime,
@@ -131,19 +131,20 @@ export class ResearchSession {
 	}
 
 	get agentsUsed(): number {
-		return this.used;
+		return this.ledger.agents;
 	}
 
-	/** 超過上限時丟出 AgentLimitReached。 */
-	callAgent(prompt: string, options: AgentOptions): Promise<unknown> {
-		if (this.used >= this.limits.maxAgents) throw new AgentLimitReached();
-		this.used++;
+	/** 派出的 agent 記在 dispatch 名下；超過上限時丟出 AgentLimitReached。 */
+	callAgent(
+		prompt: string,
+		options: AgentOptions,
+		dispatch: Dispatch,
+	): Promise<unknown> {
+		if (this.ledger.agents >= this.limits.maxAgents) {
+			throw new AgentLimitReached();
+		}
+		this.ledger.record(dispatch);
 		return this.runtime.agent(prompt, options);
-	}
-
-	/** 這次規劃中該項目各輪的 agent 數，依時間順序；統整退回重查的輪接在後面。 */
-	roundsOf(itemId: string): RoundTally[] {
-		return this.rounds.get(itemId) ?? [];
 	}
 
 	allItems(): ResearchTarget[] {
@@ -154,8 +155,7 @@ export class ResearchSession {
 		}));
 	}
 
-	summarize(items: ItemOutcome[]): ResearchReviewResult {
-		const agentsUsed = this.used;
+	summarize(items: ItemOutcome[]): ResearchOutcome {
 		const stuck = items
 			.filter((outcome) => outcome.status === "stuck")
 			.map(({ itemId, questions, problems }) => ({
@@ -168,19 +168,18 @@ export class ResearchSession {
 		}
 		const passed = items.filter((outcome) => outcome.status === "passed");
 		if (passed.length === items.length) {
-			return { status: "all-passed", agentsUsed, items: passed };
+			return { status: "all-passed", items: passed };
 		}
-		return { status: "needs-owner-input", agentsUsed, items, stuck };
+		return { status: "needs-owner-input", items, stuck };
 	}
 
 	limitReached(
 		items: ItemOutcome[],
 		stuck: StuckReport[] = [],
-	): Extract<ResearchReviewResult, { status: "agent-limit-reached" }> {
+	): Extract<ResearchOutcome, { status: "agent-limit-reached" }> {
 		this.runtime.log(`agent 數量達到上限 ${this.limits.maxAgents}，停止規劃`);
 		return {
 			status: "agent-limit-reached",
-			agentsUsed: this.used,
 			items,
 			stuck,
 		};
@@ -200,20 +199,19 @@ export class ResearchSession {
 			let problems = initialProblems;
 			// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
 			const ownerQuestions = new Set<string>();
-			const tallies = this.rounds.get(item.id) ?? [];
-			this.rounds.set(item.id, tallies);
+			this.ledger.researching(item.id);
 			try {
 				for (let round = 1; round <= limits.maxRounds; round++) {
-					const tally: RoundTally = { agents: 0, passed: false };
-					tallies.push(tally);
-					const dispatch = (prompt: string, options: AgentOptions) => {
-						const reply = this.callAgent(prompt, options);
-						tally.agents++;
-						return reply;
+					const thisRound: Dispatch = {
+						kind: "round",
+						itemId: item.id,
+						agents: 0,
 					};
+					const callAgentThisRound = (prompt: string, options: AgentOptions) =>
+						this.callAgent(prompt, options, thisRound);
 					const researched: ValidationResult<"research"> = validate(
 						"research",
-						await dispatch(
+						await callAgentThisRound(
 							researchPrompt(
 								input,
 								item,
@@ -237,12 +235,15 @@ export class ResearchSession {
 					last = { research, verdict: null };
 
 					const reviewed = validateVerdict(
-						await dispatch(reviewPrompt(item, requirements, research), {
-							label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
-							phase: "Research",
-							schema: toWorkflowSchema("verdict"),
-							effort: "high",
-						}),
+						await callAgentThisRound(
+							reviewPrompt(item, requirements, research),
+							{
+								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
+								phase: "Research",
+								schema: toWorkflowSchema("verdict"),
+								effort: "high",
+							},
+						),
 					);
 					if (!reviewed.ok) {
 						problems = ["審核員沒有回傳符合格式的審核結果"];
@@ -257,7 +258,6 @@ export class ResearchSession {
 					const unmet = unmetRequirements(verdict, requirements);
 					if (verdict.pass && unmet.length === 0) {
 						runtime.log(`${item.title} 第 ${round} 輪通過`);
-						tally.passed = true;
 						return {
 							itemId: item.id,
 							status: "passed",

@@ -128,8 +128,8 @@ function correctionRules(
 export interface RevisionPlan {
 	requirements: RequirementList;
 	targets: ResearchTarget[];
-	/** 依 pack 項目順序，把重跑結果放回上次結果的對應位置。 */
-	merge(rerun: ItemOutcome[]): ItemOutcome[];
+	/** 依 pack 項目順序，把重跑結果放回上次結果的對應位置；reused 是沿用上次結果的項目。 */
+	merge(rerun: ItemOutcome[]): { items: ItemOutcome[]; reused: string[] };
 }
 
 export function planRevision(
@@ -157,12 +157,19 @@ export function planRevision(
 			],
 		},
 		targets,
-		merge: (rerun) =>
-			pack.items.flatMap((item): ItemOutcome[] => {
-				const outcome =
-					rerun.find(({ itemId }) => itemId === item.id) ??
-					revision.previous.items.find(({ itemId }) => itemId === item.id);
-				return outcome ? [outcome] : [];
-			}),
+		merge: (rerun) => {
+			const reused: string[] = [];
+			const items = pack.items.flatMap((item): ItemOutcome[] => {
+				const fresh = rerun.find(({ itemId }) => itemId === item.id);
+				if (fresh) return [fresh];
+				const previous = revision.previous.items.find(
+					({ itemId }) => itemId === item.id,
+				);
+				if (!previous) return [];
+				reused.push(item.id);
+				return [previous];
+			});
+			return { items, reused };
+		},
 	};
 }

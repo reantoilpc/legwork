@@ -231,8 +231,13 @@ describe("以 Workflow 執行打包產物", () => {
 				wastedAgents: 0,
 				integrations: 1,
 				items: [
-					{ itemId: "sights", status: "passed", rounds: 1, agents: 2 },
-					{ itemId: "restaurants", status: "passed", rounds: 1, agents: 2 },
+					{ itemId: "sights", status: "passed", totalRounds: 1, agents: 2 },
+					{
+						itemId: "restaurants",
+						status: "passed",
+						totalRounds: 1,
+						agents: 2,
+					},
 				],
 				information: { verified: 0, inferred: 0, unconfirmed: 0 },
 			},
@@ -282,8 +287,8 @@ describe("以 Workflow 執行打包產物", () => {
 			stats: {
 				agents: 3,
 				items: [
-					{ itemId: "sights", reused: true, rounds: 0, agents: 0 },
-					{ itemId: "restaurants", reused: false, rounds: 1, agents: 2 },
+					{ itemId: "sights", reused: true, totalRounds: 0, agents: 0 },
+					{ itemId: "restaurants", reused: false, totalRounds: 1, agents: 2 },
 				],
 			},
 		});
@@ -314,7 +319,7 @@ describe("以 Workflow 執行打包產物", () => {
 				integrations: 0,
 				items: [
 					{ itemId: "sights", status: "passed", agents: 2 },
-					{ itemId: "restaurants", status: "stuck", rounds: 3, agents: 6 },
+					{ itemId: "restaurants", status: "stuck", totalRounds: 3, agents: 6 },
 				],
 				information: null,
 			},
@@ -331,9 +336,9 @@ describe("以 Workflow 執行打包產物", () => {
 
 		expect(result).toMatchObject({
 			status: "agent-limit-reached",
-			agentsUsed: 3,
 			stats: { agents: 3, integrations: 0, information: null },
 		});
+		expect(result).not.toHaveProperty("agentsUsed");
 		expect(calls).toHaveLength(3);
 	});
 
