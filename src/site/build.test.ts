@@ -46,6 +46,7 @@ describe("建置行程網站", () => {
 		const outDir = join(workDir, "site");
 
 		await expect(buildSite(input, outDir)).rejects.toThrow(
+			// 錯誤訊息含出錯的欄位路徑與原因
 			/days\.0\.timeline\.0\.end：結束時間早於開始時間/,
 		);
 		// 輸出目錄不存在的錯誤碼
@@ -57,6 +58,7 @@ describe("建置行程網站", () => {
 		await writeFile(input, "{ not json");
 
 		await expect(buildSite(input, join(workDir, "site"))).rejects.toThrow(
+			// 錯誤訊息含檔名與「不是有效的 JSON」
 			/broken\.json 不是有效的 JSON/,
 		);
 	});
