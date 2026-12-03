@@ -531,7 +531,7 @@ function reviewPrompt(
 	research: ResearchResult,
 ): string {
 	return [
-		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方「需求的達成要靠官方沒公布的資訊」處理，不算不確定。`,
+		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方的規則處理，不算不確定。`,
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
 		`研究結果：\n${JSON.stringify(research)}`,
