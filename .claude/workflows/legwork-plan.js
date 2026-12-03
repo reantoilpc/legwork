@@ -6922,7 +6922,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         wastedAgents: agents - (adopted?.agents ?? 0),
         issues: countIssues(
           outcome.status === "passed" ? outcome.verdict : outcome.lastAttempt.verdict
-        )
+        ),
+        stopReason: outcome.status === "stuck" ? outcome.stopReason : null
       };
     }
   };
@@ -6984,8 +6985,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }));
     }
     summarize(items) {
-      const stuck = items.filter((outcome) => outcome.status === "stuck").map(({ itemId, questions, problems }) => ({
+      const stuck = items.filter((outcome) => outcome.status === "stuck").map(({ itemId, stopReason, questions, problems }) => ({
         itemId,
+        stopReason,
         questions,
         problems
       }));
@@ -7018,6 +7020,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         let last = { research: prior, verdict: null };
         let problems = initialProblems;
         const ownerQuestions = /* @__PURE__ */ new Set();
+        let previousVerdict = null;
         this.ledger.researching(item.id);
         try {
           for (let round = 1; round <= limits.maxRounds; round++) {
@@ -7046,6 +7049,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             );
             last = { research: last.research, verdict: null };
             if (!researched.ok) {
+              previousVerdict = null;
               problems = ["研究員沒有回傳符合格式的研究結果"];
               continue;
             }
@@ -7063,6 +7067,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               )
             );
             if (!reviewed.ok) {
+              previousVerdict = null;
               problems = ["審核員沒有回傳符合格式的審核結果"];
               continue;
             }
@@ -7089,20 +7094,28 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             }
             if (unmet.length === 0 && verdict.fixes.length === 0 && verdict.questionsForOwner.length > 0) {
               runtime.log(`${item.title} 第 ${round} 輪只剩要問擁有者的問題`);
-              return stuck(round, ["只剩要問擁有者的問題，重查無法解決"]);
+              return stuck(round, "owner-questions-only", [
+                "只剩要問擁有者的問題，重查無法解決"
+              ]);
+            }
+            problems = reviewProblems(verdict, unmet);
+            if (round < limits.maxRounds && previousVerdict && !madeProgress(previousVerdict, verdict, requirements)) {
+              runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
+              return stuck(round, "no-progress", problems);
             }
             runtime.log(`${item.title} 第 ${round} 輪未通過`);
-            problems = reviewProblems(verdict, unmet);
+            previousVerdict = verdict;
           }
         } catch (error2) {
           if (!(error2 instanceof AgentLimitReached)) throw error2;
           return { itemId: item.id, status: "interrupted", lastAttempt: last };
         }
-        return stuck(limits.maxRounds, problems);
-        function stuck(rounds, reasons) {
+        return stuck(limits.maxRounds, "max-rounds", problems);
+        function stuck(rounds, stopReason, reasons) {
           return {
             itemId: item.id,
             status: "stuck",
+            stopReason,
             rounds,
             lastAttempt: last,
             questions: [...ownerQuestions],
@@ -7117,6 +7130,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         ({ item }, index) => outcomes[index] ?? {
           itemId: item.id,
           status: "stuck",
+          stopReason: "aborted",
           rounds: 0,
           lastAttempt: noAttempt(),
           questions: [],
@@ -7182,6 +7196,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       id: `${itemId}-a${index + 1}`,
       ...note
     }));
+  }
+  function madeProgress(previous, current, requirements) {
+    const stillUnmet = new Set(
+      unmetRequirements(current, requirements).map((r) => r.id)
+    );
+    const newlyMet = unmetRequirements(previous, requirements).some(
+      (requirement) => !stillUnmet.has(requirement.id)
+    );
+    return newlyMet || current.fixes.length < previous.fixes.length;
   }
   function reviewProblems(verdict, unmet) {
     if (verdict.fixes.length > 0) return verdict.fixes;

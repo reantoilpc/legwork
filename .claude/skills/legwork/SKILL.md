@@ -122,7 +122,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 2. 只 `git add` 這個資料夾並 commit，訊息標明卡住，例如 `chore(trip): 2027-03 東京規劃卡住，等擁有者回答`。不要 push。
 3. 把問題**一次**整理給擁有者：
 
-	- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因）；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
+	- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因），並依 `stopReason` 說明為什麼停下來：`no-progress` 是連續兩輪沒有進展而提早停、`max-rounds` 是重查輪數用完、`owner-questions-only` 是只剩要問擁有者的問題、`aborted` 是研究流程異常中止；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
 	- `needs-owner-decision`：逐一列出 `unresolved` 的 `itemId` 與 `problem`。
 
 擁有者回答後：

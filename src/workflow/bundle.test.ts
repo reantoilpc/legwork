@@ -397,7 +397,7 @@ describe("以 Workflow 執行打包產物", () => {
 		expect(calls).toHaveLength(5);
 	});
 
-	it("有項目一直審核不通過時回傳需要擁有者回答的問題", async () => {
+	it("有項目一直審核不通過、沒有進展時提早停，回傳需要擁有者回答的問題", async () => {
 		const { agent } = fakeAgent(["restaurants"]);
 
 		const result = await runWorkflow(agent, validArgs);
@@ -407,17 +407,24 @@ describe("以 Workflow 執行打包產物", () => {
 			stuck: [
 				{
 					itemId: "restaurants",
+					stopReason: "no-progress",
 					questions: ["可以接受沒有兒童餐嗎"],
 					problems: ["補上兒童餐的來源"],
 				},
 			],
 			stats: {
-				agents: 8,
-				wastedAgents: 6,
+				agents: 6,
+				wastedAgents: 4,
 				integrations: 0,
 				items: [
 					{ itemId: "sights", status: "passed", agents: 2 },
-					{ itemId: "restaurants", status: "stuck", totalRounds: 3, agents: 6 },
+					{
+						itemId: "restaurants",
+						status: "stuck",
+						totalRounds: 2,
+						agents: 4,
+						stopReason: "no-progress",
+					},
 				],
 				information: null,
 			},
