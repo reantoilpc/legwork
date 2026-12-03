@@ -160,7 +160,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 | 審核員 | `legwork-reviewer`   | `claude-opus-5-5` | `high` |
 | 統整員 | `legwork-integrator` | `claude-opus-5-5` | `high` |
 
-研究員曾試用 `claude-sonnet-5-5`，以及 Sonnet 搭配 effort `xhigh`，沙箱量測的查證比例都明顯低於 Opus，後者每輪研究的花費還比 Opus 高，所以維持 Opus，見 `docs/experiments/14-sandbox-plan-run.md`「依角色選模型的量測」與「研究員改用 Sonnet 搭配 xhigh 的量測」。
+研究員曾試用 `claude-sonnet-5-5`，以及 Sonnet 搭配 effort `xhigh`，沙箱量測的查證比例都明顯低於 Opus，後者每輪研究的花費還比 Opus 高，所以維持 Opus。研究員也試過 Opus 搭配 effort `medium`，品質沒掉，但每輪研究的花費幾乎不變，所以 effort 維持不指定。見 `docs/experiments/14-sandbox-plan-run.md`「依角色選模型的量測」「研究員改用 Sonnet 搭配 xhigh 的量測」與「研究員 Opus 搭配 medium 的量測」。
 
 三個定義檔放在本 repo 的 `.claude/agents/`，是資料 repo 的 payload。frontmatter 不寫 `tools`，研究員才能使用 WebSearch 與 WebFetch。`src/engine/roles.test.ts` 檢查定義檔存在、`name` 與設定一致、`model` 符合上表。
 
