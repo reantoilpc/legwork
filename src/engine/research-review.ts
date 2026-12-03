@@ -465,19 +465,22 @@ function reviewAssumptions(
 	}));
 }
 
-/** 上一輪沒達成的需求有一條變成達成，或阻擋問題變少，就算有進展。 */
+/**
+ * 沒達成的需求和上一輪完全相同才算沒有進展；有需求變成達成，或出現新的沒達成需求（安排改了），都照常重查。
+ * fixes 條數不列入：研究員換了安排後審核員常挑出新問題（#65 沙箱實跑）。
+ */
 function madeProgress(
 	previous: ReviewVerdict,
 	current: ReviewVerdict,
 	requirements: Requirement[],
 ): boolean {
-	const stillUnmet = new Set(
-		unmetRequirements(current, requirements).map((r) => r.id),
-	);
-	const newlyMet = unmetRequirements(previous, requirements).some(
-		(requirement) => !stillUnmet.has(requirement.id),
-	);
-	return newlyMet || current.fixes.length < previous.fixes.length;
+	const ids = (verdict: ReviewVerdict) =>
+		unmetRequirements(verdict, requirements).map((r) => r.id);
+	const before = ids(previous);
+	// 需求都已達成時無從比較
+	if (before.length === 0) return true;
+	const after = new Set(ids(current));
+	return after.size !== before.length || before.some((id) => !after.has(id));
 }
 
 function reviewProblems(
