@@ -27,15 +27,19 @@ function indexHtml(itinerary: Itinerary): string {
 
 /** 不執行 JavaScript 時看得到的文字：去掉標籤並還原跳脫字元。 */
 function visibleText(html: string): string {
-	return html
-		.replace(/<script[\s\S]*?<\/script>/g, "")
-		.replace(/<[^>]+>/g, " ")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
-		.replace(/&amp;/g, "&")
-		.replace(/\s+/g, " ");
+	return (
+		html
+			// 整段 script 區塊（含內容，非貪婪）
+			.replace(/<script[\s\S]*?<\/script>/g, "")
+			// 任一 HTML 標籤
+			.replace(/<[^>]+>/g, " ")
+			.replace(/&lt;/g, "<")
+			.replace(/&gt;/g, ">")
+			.replace(/&quot;/g, '"')
+			.replace(/&#39;/g, "'")
+			.replace(/&amp;/g, "&")
+			.replace(/\s+/g, " ")
+	);
 }
 
 describe("行程網站首頁", () => {

@@ -97,7 +97,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 
 不寫任何檔案、不 commit。把問題**一次**整理給擁有者：
 
-- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因）；`agent-limit-reached` 另外說明 agent 數量已達上限。
+- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因）；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
 - `needs-owner-decision`：逐一列出 `unresolved` 的 `itemId` 與 `problem`。
 
 擁有者回答後，把答案整理進需求清單，重新確認，再從第 3 步執行。

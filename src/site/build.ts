@@ -34,7 +34,9 @@ async function readJson(file: string): Promise<unknown> {
 	try {
 		return JSON.parse(text);
 	} catch (error) {
-		throw new Error(`${file} 不是有效的 JSON：${(error as Error).message}`);
+		throw new Error(
+			`${file} 不是有效的 JSON：${error instanceof Error ? error.message : String(error)}`,
+		);
 	}
 }
 

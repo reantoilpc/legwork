@@ -48,7 +48,7 @@ type Fetched =
 	| { ok: false; problems: string[] };
 
 /**
- * 依目的地的今天決定每一天寫入預報（今天起 16 天內）或近 10 年同日的氣候平均。
+ * 依目的地的今天決定每一天寫入預報（今天起 FORECAST_DAYS 天內）或近 CLIMATE_YEARS 年同日的氣候平均。
  * 今天以前的日子已經過去，保留最後一次的資料。
  */
 export async function updateWeather(
@@ -215,7 +215,7 @@ async function tryFetch(
 	}
 }
 
-/** 最近 10 個已有歷史資料的年份，由新到舊。 */
+/** 最近 CLIMATE_YEARS 個已有歷史資料的年份，由新到舊。 */
 function climateYears(date: string, latestAvailable: string): number[] {
 	let year = Number(latestAvailable.slice(0, 4));
 	if (sameDayInYear(date, year) > latestAvailable) year -= 1;
