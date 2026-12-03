@@ -5,7 +5,14 @@ var __export = (target, all) => {
 };
 
 // src/save/save.ts
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile
+} from "node:fs/promises";
 import { join } from "node:path";
 
 // node_modules/zod/v4/core/util.js
@@ -6510,21 +6517,29 @@ function joinPath(path) {
 }
 
 // src/save/save.ts
-var knownStatuses = [
-  "ready",
-  "needs-owner-input",
-  "needs-owner-decision",
-  "agent-limit-reached"
-];
-async function savePlanResult(resultFile2, tripDir2) {
+var statusFlags = {
+  ready: true,
+  "needs-owner-input": true,
+  "needs-owner-decision": true,
+  "agent-limit-reached": true
+};
+function isPlanStatus(value) {
+  return typeof value === "string" && Object.hasOwn(statusFlags, value);
+}
+var realOps = {
+  writeFile: (path, data) => writeFile(path, data),
+  rename,
+  rm: (path) => rm(path, { force: true })
+};
+async function savePlanResult(resultFile2, tripDir2, ops = realOps) {
   const loaded = await loadResult(resultFile2);
   if (!loaded.ok) return loaded;
   const result = loaded.result;
   const problems = [];
-  const status = typeof result.status === "string" ? result.status : void 0;
-  if (!status || !knownStatuses.includes(status)) {
+  const status = isPlanStatus(result.status) ? result.status : void 0;
+  if (!status) {
     problems.push(
-      `status：必須是 ${knownStatuses.join("、")} 其中之一，目前是 ${JSON.stringify(result.status)}`
+      `status：必須是 ${Object.keys(statusFlags).join("、")} 其中之一，目前是 ${JSON.stringify(result.status)}`
     );
   }
   const requirements = validate2("requirements", result.requirements);
@@ -6540,18 +6555,76 @@ async function savePlanResult(resultFile2, tripDir2) {
   if (problems.length > 0 || !status) return { ok: false, problems };
   const files = [
     ["plan-result.json", result],
-    ["requirements.json", result.requirements],
-    ...status === "ready" ? [["itinerary.json", result.itinerary]] : []
+    ["requirements.json", result.requirements]
   ];
+  if (status === "ready") files.push(["itinerary.json", result.itinerary]);
+  const names = files.map(([name]) => name);
   await mkdir(tripDir2, { recursive: true });
-  for (const [name, content] of files) {
-    await writeFile(
-      join(tripDir2, name),
-      `${JSON.stringify(content, null, "	")}
+  await replaceAll(
+    tripDir2,
+    files.map(([name, content]) => ({
+      name,
+      text: `${JSON.stringify(content, null, "	")}
 `
-    );
+    })),
+    ops
+  );
+  return { ok: true, status, written: names };
+}
+async function replaceAll(dir, files, ops) {
+  for (const { name } of files) {
+    const existing = await lstat(join(dir, name)).catch(() => void 0);
+    if (existing && !existing.isFile()) {
+      throw new Error(`${join(dir, name)} 已存在但不是檔案，沒有寫入任何檔案`);
+    }
   }
-  return { ok: true, status, written: files.map(([name]) => name) };
+  const tempOf = (name) => join(dir, `.${name}.${process.pid}.tmp`);
+  const backupOf = (name) => join(dir, `.${name}.${process.pid}.bak`);
+  const temps = [];
+  const backups = [];
+  try {
+    for (const { name, text } of files) {
+      temps.push(tempOf(name));
+      await ops.writeFile(tempOf(name), text);
+    }
+    for (const { name } of files) {
+      const target = join(dir, name);
+      const hadOld = await exists(target);
+      const entry = { name, replaced: false };
+      backups.push(entry);
+      if (hadOld) await ops.rename(target, backupOf(name));
+      await ops.rename(tempOf(name), target);
+      entry.replaced = true;
+    }
+  } catch (error2) {
+    for (const { name, replaced } of backups.reverse()) {
+      const target = join(dir, name);
+      const hasBackup = await exists(backupOf(name));
+      if (hasBackup) {
+        await ops.rm(target).catch(() => {
+        });
+        await ops.rename(backupOf(name), target).catch(() => {
+        });
+      } else if (replaced) {
+        await ops.rm(target).catch(() => {
+        });
+      }
+    }
+    throw error2;
+  } finally {
+    await Promise.all(temps.map((path) => ops.rm(path).catch(() => {
+    })));
+  }
+  await Promise.all(
+    files.map(({ name }) => ops.rm(backupOf(name)).catch(() => {
+    }))
+  );
+}
+async function exists(path) {
+  return lstat(path).then(
+    () => true,
+    () => false
+  );
 }
 async function loadResult(resultFile2) {
   let parsed;
@@ -6583,14 +6656,20 @@ if (!resultFile || !tripDir || rest.length > 0) {
   console.error(usage);
   process.exitCode = 2;
 } else {
-  const outcome = await savePlanResult(resultFile, tripDir);
-  if (outcome.ok) {
-    console.log(`status：${outcome.status}`);
-    for (const name of outcome.written)
-      console.log(`已寫入 ${tripDir}/${name}`);
-  } else {
-    console.error("規劃結果不合格，沒有寫入任何檔案：");
-    for (const problem of outcome.problems) console.error(`- ${problem}`);
+  try {
+    const outcome = await savePlanResult(resultFile, tripDir);
+    if (outcome.ok) {
+      console.log(`status：${outcome.status}`);
+      for (const name of outcome.written)
+        console.log(`已寫入 ${tripDir}/${name}`);
+    } else {
+      console.error("規劃結果不合格，沒有寫入任何檔案：");
+      for (const problem of outcome.problems) console.error(`- ${problem}`);
+      process.exitCode = 1;
+    }
+  } catch (error2) {
+    const reason = error2 instanceof Error ? error2.message : String(error2);
+    console.error(`寫檔失敗，原有檔案維持原樣：${reason}`);
     process.exitCode = 1;
   }
 }

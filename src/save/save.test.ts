@@ -4,6 +4,7 @@ import {
 	mkdtemp,
 	readdir,
 	readFile,
+	rename,
 	rm,
 	writeFile,
 } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSaveScript, saveScriptFile } from "./build.js";
-import { savePlanResult } from "./save.js";
+import { type FileOps, savePlanResult } from "./save.js";
 
 const fixtures = join(import.meta.dirname, "../../fixtures/contracts");
 
@@ -165,6 +166,107 @@ describe("把規劃結果寫進旅行資料夾", () => {
 		await expect(readdir(tripDir)).rejects.toThrow();
 	});
 
+	describe("資料夾已有舊檔時", () => {
+		const oldFiles = {
+			"plan-result.json": "舊的完整結果",
+			"requirements.json": "舊的需求",
+			"itinerary.json": "舊的行程",
+		};
+
+		async function seedOldFiles(): Promise<void> {
+			await mkdir(tripDir, { recursive: true });
+			for (const [name, content] of Object.entries(oldFiles)) {
+				await writeFile(join(tripDir, name), content);
+			}
+		}
+
+		async function expectUntouched(): Promise<void> {
+			expect((await readdir(tripDir)).sort()).toEqual(
+				Object.keys(oldFiles).sort(),
+			);
+			for (const [name, content] of Object.entries(oldFiles)) {
+				expect(await readText(name)).toBe(content);
+			}
+		}
+
+		const real: FileOps = {
+			writeFile: (path, data) => writeFile(path, data),
+			rename,
+			rm: (path) => rm(path, { force: true }),
+		};
+
+		/** 第 n 次呼叫（從 1 起算）丟出錯誤，其餘照常。 */
+		function failOnNth<K extends "writeFile" | "rename">(
+			key: K,
+			nth: number,
+		): FileOps {
+			let calls = 0;
+			const original = real[key] as (...args: string[]) => Promise<void>;
+			return {
+				...real,
+				[key]: async (...args: string[]) => {
+					calls += 1;
+					if (calls === nth) throw new Error("模擬寫入失敗");
+					return original(...args);
+				},
+			};
+		}
+
+		it("不合格時舊檔原封不動，也沒有暫存檔", async () => {
+			await seedOldFiles();
+			const result = await readyResult();
+			result.itinerary = { formatVersion: 0 };
+			await writeResultFile(wrapped(result));
+
+			const outcome = await savePlanResult(resultFile, tripDir);
+
+			expect(outcome.ok).toBe(false);
+			await expectUntouched();
+		});
+
+		it("寫暫存檔到一半失敗時丟出錯誤，舊檔原封不動，也沒有暫存檔", async () => {
+			await seedOldFiles();
+			await writeResultFile(wrapped(await readyResult()));
+
+			await expect(
+				savePlanResult(resultFile, tripDir, failOnNth("writeFile", 2)),
+			).rejects.toThrow("模擬寫入失敗");
+
+			await expectUntouched();
+		});
+
+		it("換檔到一半失敗時，已換上的檔案還原成舊檔，也沒有暫存檔或備份", async () => {
+			await seedOldFiles();
+			await writeResultFile(wrapped(await readyResult()));
+
+			// 每個檔案換檔要 rename 兩次（舊檔備份、暫存檔換上），第 4 次是第二個檔案換上暫存檔
+			await expect(
+				savePlanResult(resultFile, tripDir, failOnNth("rename", 4)),
+			).rejects.toThrow("模擬寫入失敗");
+
+			await expectUntouched();
+		});
+
+		it("目標路徑上已有同名資料夾時丟出錯誤，舊檔原封不動，也沒有暫存檔", async () => {
+			await seedOldFiles();
+			await rm(join(tripDir, "itinerary.json"));
+			await mkdir(join(tripDir, "itinerary.json"));
+			await writeResultFile(wrapped(await readyResult()));
+
+			await expect(savePlanResult(resultFile, tripDir)).rejects.toThrow(
+				"itinerary.json",
+			);
+
+			expect((await readdir(tripDir)).sort()).toEqual([
+				"itinerary.json",
+				"plan-result.json",
+				"requirements.json",
+			]);
+			expect(await readText("plan-result.json")).toBe("舊的完整結果");
+			expect(await readText("requirements.json")).toBe("舊的需求");
+		});
+	});
+
 	it("結果檔不存在時回報錯誤", async () => {
 		const outcome = await savePlanResult(join(workDir, "missing"), tripDir);
 
@@ -210,6 +312,19 @@ describe("打包的寫檔腳本", () => {
 		await expect(readdir(tripDir)).rejects.toThrow();
 	});
 
+	it("寫入失敗時結束碼 1，stderr 印出原因而不是 stack", async () => {
+		await writeResultFile(wrapped(await readyResult()));
+		await mkdir(workDir, { recursive: true });
+		const blocker = join(workDir, "not-a-dir");
+		await writeFile(blocker, "x");
+
+		const { code, stderr } = await runScript(resultFile, join(blocker, "trip"));
+
+		expect(code).toBe(1);
+		expect(stderr).toContain("寫檔失敗");
+		expect(stderr).not.toMatch(/\n\s+at /);
+	});
+
 	it("參數不是兩個時印出用法並結束碼非 0", async () => {
 		const { code, stderr } = await runScript(resultFile);
 
@@ -226,7 +341,9 @@ describe("打包的寫檔腳本", () => {
 	it("產物不依賴 node_modules：不含對套件的 import 或 require", async () => {
 		const source = await readFile(saveScriptFile, "utf8");
 
-		// 非 node: 開頭的 import／require 目標
-		expect(source).not.toMatch(/(?:from|require\()\s*["'](?!node:)[^."'/]/);
+		// import／export ... from、副作用 import "x"、動態 import("x")、require("x") 的目標是套件裸名（不以 . / node: 開頭）
+		expect(source).not.toMatch(
+			/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["'](?!node:)[^."'/]/,
+		);
 	});
 });

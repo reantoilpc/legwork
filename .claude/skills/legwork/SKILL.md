@@ -122,13 +122,15 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 ### `status` 為 `ready`
 
 1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋；接續規劃時寫回上次卡住時的同一個資料夾，不用再問。
-2. 用寫檔腳本寫檔，不要自己手抄或轉寫結果。結果檔是 Workflow 的輸出檔（背景任務輸出檔的路徑，或你存下的完整結果 JSON）：
+2. 用寫檔腳本寫檔，不要自己手抄或轉寫結果。結果檔只能是 Workflow 背景任務的輸出檔路徑，不要自己存檔或轉寫：
 
 	```
 	node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <旅行資料夾>
 	```
 
-	腳本寫入 `plan-result.json`（完整結果，之後修正假設要用）、`requirements.json`（這次用的需求清單）與 `itinerary.json`。結束碼非 0 時一個檔案都沒寫，把 stderr 列出的問題原樣告訴擁有者並停止，不要自己補寫。
+	腳本寫入 `plan-result.json`（完整結果，之後修正假設要用）、`requirements.json`（這次用的需求清單）與 `itinerary.json`。寫入是全有或全無：結果不合格或寫入途中失敗時，結束碼非 0，資料夾裡原有的檔案維持原樣、不留暫存檔。把 stderr 列出的問題原樣告訴擁有者並停止，不要自己補寫。
+
+	**這個指令要單獨執行**，不要在後面接 `;`、`&&`、`|`、`echo`、`ls` 等其他指令，否則不符合權限規則，無人值守時會被拒絕。
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
 4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；`unobtainable` 為 `true` 的是官方沒公告、查不到的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
 

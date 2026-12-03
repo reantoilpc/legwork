@@ -27,7 +27,7 @@ npm ci
 | `npm run build:save`     | 把寫檔腳本打包成單檔（見「寫檔腳本」）        |
 | `npm run build:site`     | 由行程資料建置靜態行程網站                    |
 
-Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 與 agent 定義檔的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
+Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.claude/agents/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 與 agent 定義檔的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）；`scripts/save-plan-result.mjs` 也是打包產物，不要手動修改，改了 `src/save` 要執行 `npm run build:save`。
 
 ## 資料格式
 

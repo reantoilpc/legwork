@@ -7,14 +7,20 @@ if (!resultFile || !tripDir || rest.length > 0) {
 	console.error(usage);
 	process.exitCode = 2;
 } else {
-	const outcome = await savePlanResult(resultFile, tripDir);
-	if (outcome.ok) {
-		console.log(`status：${outcome.status}`);
-		for (const name of outcome.written)
-			console.log(`已寫入 ${tripDir}/${name}`);
-	} else {
-		console.error("規劃結果不合格，沒有寫入任何檔案：");
-		for (const problem of outcome.problems) console.error(`- ${problem}`);
+	try {
+		const outcome = await savePlanResult(resultFile, tripDir);
+		if (outcome.ok) {
+			console.log(`status：${outcome.status}`);
+			for (const name of outcome.written)
+				console.log(`已寫入 ${tripDir}/${name}`);
+		} else {
+			console.error("規劃結果不合格，沒有寫入任何檔案：");
+			for (const problem of outcome.problems) console.error(`- ${problem}`);
+			process.exitCode = 1;
+		}
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		console.error(`寫檔失敗，原有檔案維持原樣：${reason}`);
 		process.exitCode = 1;
 	}
 }
