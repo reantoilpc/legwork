@@ -135,13 +135,15 @@ Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workfl
 
 ## 依角色選模型
 
-研究員、審核員、統整員各用不同模型，每個角色的 `agentType` 與 `effort` 集中在 `src/engine/roles.ts`。Workflow 的 `agent()` 沒有 model 選項，模型由 `agentType` 指向的 `.claude/agents/legwork-*.md` frontmatter 的 `model` 決定。下表是說明，要改模型請改定義檔，不是改表格：
+研究員、審核員、統整員可以各用不同模型，每個角色的 `agentType` 與 `effort` 集中在 `src/engine/roles.ts`。Workflow 的 `agent()` 沒有 model 選項，模型由 `agentType` 指向的 `.claude/agents/legwork-*.md` frontmatter 的 `model` 決定。下表是說明，要改模型請改定義檔，不是改表格：
 
-| 角色   | agentType            | 模型                | effort |
-| ------ | -------------------- | ------------------- | ------ |
-| 研究員 | `legwork-researcher` | `claude-sonnet-5-5` | 不指定 |
-| 審核員 | `legwork-reviewer`   | `claude-opus-5-5`   | `high` |
-| 統整員 | `legwork-integrator` | `claude-opus-5-5`   | `high` |
+| 角色   | agentType            | 模型              | effort |
+| ------ | -------------------- | ----------------- | ------ |
+| 研究員 | `legwork-researcher` | `claude-opus-5-5` | 不指定 |
+| 審核員 | `legwork-reviewer`   | `claude-opus-5-5` | `high` |
+| 統整員 | `legwork-integrator` | `claude-opus-5-5` | `high` |
+
+研究員曾試用 `claude-sonnet-5-5`，沙箱量測品質明顯下降而改回 Opus，見 `docs/experiments/14-sandbox-plan-run.md`「依角色選模型的量測」。
 
 三個定義檔放在本 repo 的 `.claude/agents/`，是資料 repo 的 payload。frontmatter 不寫 `tools`，研究員才能使用 WebSearch 與 WebFetch。`src/engine/roles.test.ts` 檢查定義檔存在、`name` 與設定一致、`model` 符合上表。
 

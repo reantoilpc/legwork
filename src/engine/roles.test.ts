@@ -31,7 +31,7 @@ describe("角色設定", () => {
 	});
 
 	it.each([
-		["research", "claude-sonnet-5-5"],
+		["research", "claude-opus-5-5"],
 		["review", "claude-opus-5-5"],
 		["integrate", "claude-opus-5-5"],
 	] as [RoleName, string][])(
