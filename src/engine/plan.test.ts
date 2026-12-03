@@ -1542,31 +1542,38 @@ describe("統整員沒有回傳合格結果", () => {
 
 		const [first, fix] = calls.filter((call) => call.role === "integrate");
 		expect(fix?.prompt).toContain(first?.prompt);
-		expect(fix?.prompt).toContain("gaps");
-		expect(fix?.prompt).toContain("assumptionSources");
+		expect(fix?.prompt).toContain(
+			"- gaps：Invalid input: expected array, received undefined",
+		);
+		expect(fix?.prompt).toContain(
+			"- assumptionSources：Invalid input: expected array, received undefined",
+		);
 		expect(fix?.prompt).toContain(JSON.stringify(malformed));
 		expect(count(calls, "integrate")).toBe(2);
 		expect(count(calls, "research")).toBe(3);
 		expect(result.stats).toMatchObject({
 			agents: 8,
-			wastedAgents: 0,
+			wastedAgents: 1,
 			integrations: 1,
 		});
 		expectBalanced(result, calls);
 	});
 
-	it("沒回傳結果時同樣請統整員修正", async () => {
+	it("沒回傳結果時同樣請統整員修正，提示標明根層級與上次回傳的 null", async () => {
 		const { run, calls } = runtime({ integrate: [undefined, integration()] });
 
 		expectStatus(await run(), "ready");
 
+		const fix = calls.filter((call) => call.role === "integrate")[1];
+		expect(fix?.prompt).toContain(
+			"- （根層級）：Invalid input: expected object, received undefined",
+		);
+		expect(fix?.prompt).toContain("null");
 		expect(count(calls, "integrate")).toBe(2);
 	});
 
-	it("修正後仍不合格，未解決問題逐條列出驗證錯誤，下一次統整的提示帶著這些錯誤", async () => {
-		const { run, calls } = runtime({
-			integrate: [malformed, malformed, integration()],
-		});
+	it("修正後仍不合格，未解決問題逐條列出驗證錯誤，兩次呼叫都算浪費", async () => {
+		const { run, calls } = runtime({ integrate: [malformed, malformed] });
 
 		const result = expectStatus(
 			await run({ limits: { maxIntegrationPasses: 1 } }),
@@ -1578,11 +1585,10 @@ describe("統整員沒有回傳合格結果", () => {
 			expect(problem.itemId).toBe("*");
 			expect(problem.problem).toMatch(/^統整員回傳的結果不符合格式：/);
 		}
-		expect(result.unresolved.map((u) => u.problem).join("\n")).toContain(
-			"gaps",
+		expect(result.unresolved.map((u) => u.problem)).toContain(
+			"統整員回傳的結果不符合格式：gaps：Invalid input: expected array, received undefined",
 		);
 		expect(result.lastIntegration).toBeNull();
-		// 每次統整最多 1 次格式修正，不會一直重試
 		expect(count(calls, "integrate")).toBe(2);
 		expect(result.stats).toMatchObject({
 			agents: 8,
@@ -2130,7 +2136,7 @@ describe("規劃統計", () => {
 		expectBalanced(result, calls);
 	});
 
-	it("統整員沒回傳合格結果時，那次統整算無效花費", async () => {
+	it("統整有缺漏（gaps）而失敗的那次統整，算無效花費", async () => {
 		const { run, calls } = runtime({
 			integrate: [
 				integration({ gaps: [{ itemId: "*", problem: "動線衝突" }] }),

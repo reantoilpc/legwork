@@ -86,14 +86,14 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 
 每一種規劃結果（ready 與各種卡住狀態）都附上 `stats`，由引擎在每次派出 agent 時計數，不採用 agent 自行回報的數字：
 
-- `agents`：整次規劃派出的 agent 總數，結果頂層沒有另一個 agent 數欄位；`integrations`：派出統整員的次數（統整次數）；統整格式修正（見下方）派出的 agent 計入 `agents`，但不增加 `integrations`。
+- `agents`：整次規劃派出的 agent 總數，結果頂層沒有另一個 agent 數欄位；`integrations`：派出統整員的次數（統整次數）；統整格式修正（見下方「統整格式修正」）派出的 agent 計入 `agents`，但不增加 `integrations`。
 - `items`：每個研究項目的 `status`、`totalRounds`、`passedFirstRound`、`agents` 與 `wastedAgents`。撞到上限而中斷的那一輪只算已派出的 agent，一個都沒派出的輪不算。
   - `totalRounds` 是這次規劃累計研究了幾輪，統整退回重查的輪也算；結果 `items[]`（通過與卡住的項目）的 `rounds` 只算最後一次研究審核迴圈（統整退回時重新計算），兩者不同。
   - 最終採用的結果：`status` 為 `passed` 的項目最後一輪通過審核的研究。`passedFirstRound` 只在採用的結果來自這次第 1 輪時為 `true`；第 1 輪通過但被統整退回重查的，即使重查後通過也是 `false`。
   - `wastedAgents`：沒有成為最終採用結果的各輪派出的 agent，包括沒通過審核的輪、通過審核後被統整退回重查的那一輪（研究與審核都算），以及卡住或中斷項目的每一輪。
   - `issues`：項目最後一份審核結果的各級問題條數，沒拿到合格審核結果時為 `null`（見下方「審核問題分級」）。沿用的項目記上次的審核結果。
   - `stopReason`：卡住的項目為什麼停下來，值同結果 `stuck[]` 的 `stopReason`（見下方「停止重查」）；`no-progress` 就是提早停。其他狀態為 `null`。
-- 整次的 `wastedAgents`：各項目的 `wastedAgents`，加上沒產出行程的統整（統整後仍有缺漏或格式不符），該次統整的格式修正 agent 一併計入。
+- 整次的 `wastedAgents`：各項目的 `wastedAgents`，加上沒產出行程的統整（統整後仍有缺漏或格式不符，該次統整的格式修正 agent 一併計入），以及格式修正成功的統整裡第一次格式不合格的 agent（見下方「統整格式修正」）。
 - 修正假設或接續規劃時沿用上次結果的項目 `reused` 為 `true`，`totalRounds` 與 `agents` 都是 0，不重複計入上次的花費；沿用的項目若被統整退回重查，就改計這次的研究，`reused` 為 `false`。
 - `information`：ready 時行程中實用資訊、待辦、時間表與雨天備案的 provenance 各狀態筆數（`verified`、`inferred`、`unconfirmed`）；沒有產出行程時為 `null`。
 
@@ -119,8 +119,6 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 | `assumptions`       | 先照假設安排、事後再確認也行得通的事             | 通過；列進規劃結果的假設                                                                                |
 | `unobtainable`      | 查不到：官方本來就沒公告的資訊，要附上試過的來源 | 通過；由程式轉成待確認的假設（編號接在 `assumptions` 之後），規劃結果的假設以 `unobtainable: true` 標示 |
 | `suggestions`       | 補充建議：不影響可行性、補上會更好的細節         | 通過；由程式以 `${itemId}-s${n}` 加進行前待辦，標為待確認                                               |
-
-統整結果格式不合格時（#84）：同一次統整內，把原本的統整指示、統整員上一次回傳的結果與驗證錯誤（欄位路徑：訊息）一併交給統整員，請它只修正這些問題並回傳完整結果。每次統整最多修正 1 次（引擎內的固定上限，不是 Workflow 參數），不佔用 `maxIntegrationPasses`；派出的 agent 計入 `maxAgents` 與規劃統計，用完 agent 時照常停下。修正後合格就照常審核涵蓋；仍不合格時，結果的 `unresolved` 逐條列出 `統整員回傳的結果不符合格式：<欄位路徑>：<訊息>`，下一次統整的提示也會帶著這些錯誤。
 
 需求的達成要靠官方沒公布的資訊時（#78）：需求本身寫了退路且行程照退路安排可行，該需求判達成並依退路寫依據；沒寫退路就依同類設施的常見情況推論安排，查不到的部分寫進 `unobtainable`、需求判達成並註明待確認，都不寫進 `fixes`、不再重查；推論錯了會推翻安排、而且只有擁有者能決定的，仍寫進 `questionsForOwner`。有資料顯示行程明確違反需求（例如官方資料顯示有階梯又沒有替代路線）仍判沒達成。要求研究員逐段查出官方沒公布的細節不屬於 `fixes`。統整員同理：行程已照退路或待確認假設安排的需求算涵蓋，相關段落的 provenance 標為 `unconfirmed` 並在 `note` 說明待確認什麼，不寫進 `gaps`，也不自己新增沒有來源的行程假設。
 
@@ -154,6 +152,12 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 - 上一輪需求都已達成、只剩 `fixes` 時無從比較，照常重查到輪數上限。
 
 研究員或審核員沒回傳合格結果的那一輪不參與比較，下一輪也因此沒有比較基準；統整退回重查是新的研究審核迴圈，不和退回前的輪比較。最後一輪沒有進展時算 `max-rounds`。
+
+## 統整格式修正
+
+統整員回傳的結果格式不合格時（#84）：同一次統整內，把原本的統整指示、統整員上一次回傳的結果與驗證錯誤（欄位路徑：訊息）一併交給統整員，請它只修正這些問題並回傳完整結果。每次統整最多修正 1 次（引擎內的固定上限，不是 Workflow 參數），不佔用 `maxIntegrationPasses`；派出的 agent 計入 `maxAgents` 與規劃統計，用完 agent 時照常停下。修正後合格就照常審核涵蓋；仍不合格時，結果的 `unresolved` 逐條列出 `統整員回傳的結果不符合格式：<欄位路徑>：<訊息>`，下一次統整的提示也會帶著這些錯誤。
+
+統計口徑：修正成功時，第一次格式不合格的那個統整 agent 算進整次的 `wastedAgents`（修正後的那個是採用的結果，不算）；修正後仍不合格時兩個都算。`integrations` 只算統整次數，格式修正不增加。
 
 ## 依角色選模型
 

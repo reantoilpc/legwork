@@ -6840,6 +6840,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     integration: IntegrationResult
   };
   var contractKinds = Object.keys(contracts);
+  function formatIssue(issue2) {
+    return `${issue2.path === "" ? "（根層級）" : issue2.path}：${issue2.message}`;
+  }
+  function formatIssueList(issues) {
+    return issues.map((issue2) => `- ${formatIssue(issue2)}`).join("\n");
+  }
   function validate2(kind, data) {
     const result = contracts[kind].safeParse(data);
     if (result.success) {
@@ -6900,12 +6906,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       const integrations = this.dispatches.filter(
         (dispatch) => dispatch.kind === "integration"
       );
-      const failedIntegrations = integrations.filter(
-        (integration) => !integration.succeeded
-      );
       return {
         agents: this.agents,
-        wastedAgents: sum(items.map((item) => item.wastedAgents)) + sum(failedIntegrations.map((integration) => integration.agents)),
+        wastedAgents: sum(items.map((item) => item.wastedAgents)) + sum(integrations.map(wastedByIntegration)),
         integrations: integrations.length,
         items,
         information: itinerary && countInformation(itinerary)
@@ -6934,6 +6937,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       };
     }
   };
+  function wastedByIntegration(integration) {
+    return integration.succeeded ? integration.rejectedAgents : integration.agents;
+  }
   function countIssues(verdict) {
     if (!verdict) return null;
     return {
@@ -7297,10 +7303,8 @@ ${JSON.stringify(research)}`,
   }
   function assertNoIssues(what, issues) {
     if (issues.length > 0) {
-      throw new Error(
-        `${what}的輸入不合格：
-${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
-      );
+      throw new Error(`${what}的輸入不合格：
+${formatIssueList(issues)}`);
     }
   }
 
@@ -7478,7 +7482,6 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     maxIntegrationPasses: 2
   };
   var resumeWithRevisionMessage = "resume 不能與 revise 同時使用：先接續卡住的規劃，拿到 ready 結果後再修正假設";
-  var maxFormatFixesPerIntegration = 1;
   async function runPlan(runtime, input) {
     const limits = resolvePlanLimits(input.limits);
     if (input.resume && input.revise) throw new Error(resumeWithRevisionMessage);
@@ -7510,7 +7513,8 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       const integration = {
         kind: "integration",
         agents: 0,
-        succeeded: false
+        succeeded: false,
+        rejectedAgents: 0
       };
       const prompt = integrationPrompt(correctedInput, items, unresolved);
       const callIntegrator = (text, label) => session.callAgent(
@@ -7525,14 +7529,15 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       );
       let integrated;
       try {
-        let output = await callIntegrator(prompt, `統整：第 ${pass} 次`);
+        const output = await callIntegrator(prompt, `統整：第 ${pass} 次`);
         integrated = validate2("integration", output);
-        for (let fix = 1; !integrated.ok && fix <= maxFormatFixesPerIntegration; fix++) {
-          output = await callIntegrator(
+        if (!integrated.ok) {
+          integration.rejectedAgents++;
+          const fixed = await callIntegrator(
             formatFixPrompt(prompt, output, integrated.issues),
             `統整：第 ${pass} 次格式修正`
           );
-          integrated = validate2("integration", output);
+          integrated = validate2("integration", fixed);
         }
       } catch (error2) {
         if (!(error2 instanceof AgentLimitReached)) throw error2;
@@ -7542,7 +7547,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         lastIntegration = null;
         unresolved = integrated.issues.map((issue2) => ({
           itemId: "*",
-          problem: `統整員回傳的結果不符合格式：${issuePath(issue2)}：${issue2.message}`
+          problem: `統整員回傳的結果不符合格式：${formatIssue(issue2)}`
         }));
         continue;
       }
@@ -7591,16 +7596,13 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       lastIntegration
     });
   }
-  function issuePath(issue2) {
-    return issue2.path === "" ? "（根層級）" : issue2.path;
-  }
   function formatFixPrompt(prompt, previous, issues) {
     return [
       prompt,
       `你上一次回傳的統整結果不符合格式：
 ${JSON.stringify(previous ?? null)}`,
       `驗證錯誤（欄位路徑：訊息）：
-${issues.map((issue2) => `- ${issuePath(issue2)}：${issue2.message}`).join("\n")}`,
+${formatIssueList(issues)}`,
       "請只修正上述錯誤、其餘內容不要改，並回傳完整的統整結果。"
     ].join("\n\n");
   }

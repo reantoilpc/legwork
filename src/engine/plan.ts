@@ -1,7 +1,10 @@
 import type { PlanAssumption } from "../contracts/assumption.js";
 import {
 	type ContractIssue,
+	formatIssue,
+	formatIssueList,
 	toWorkflowSchema,
+	type ValidationResult,
 	validate,
 } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
@@ -88,9 +91,6 @@ type PlanOutcome =
 			lastIntegration: IntegrationResult | null;
 	  };
 
-/** 統整結果格式不合格時，同一次統整內最多重派統整員修正幾次；不佔用 maxIntegrationPasses。 */
-const maxFormatFixesPerIntegration = 1;
-
 export async function runPlan(
 	runtime: WorkflowRuntime,
 	input: PlanInput,
@@ -136,6 +136,7 @@ export async function runPlan(
 			kind: "integration",
 			agents: 0,
 			succeeded: false,
+			rejectedAgents: 0,
 		};
 		const prompt = integrationPrompt(correctedInput, items, unresolved);
 		const callIntegrator = (text: string, label: string) =>
@@ -149,20 +150,18 @@ export async function runPlan(
 				},
 				integration,
 			);
-		let integrated: ReturnType<typeof validate<"integration">>;
+		let integrated: ValidationResult<"integration">;
 		try {
-			let output = await callIntegrator(prompt, `統整：第 ${pass} 次`);
+			const output = await callIntegrator(prompt, `統整：第 ${pass} 次`);
 			integrated = validate("integration", output);
-			for (
-				let fix = 1;
-				!integrated.ok && fix <= maxFormatFixesPerIntegration;
-				fix++
-			) {
-				output = await callIntegrator(
+			// 格式不合格時最多修正 1 次，不佔用 maxIntegrationPasses
+			if (!integrated.ok) {
+				integration.rejectedAgents++;
+				const fixed = await callIntegrator(
 					formatFixPrompt(prompt, output, integrated.issues),
 					`統整：第 ${pass} 次格式修正`,
 				);
-				integrated = validate("integration", output);
+				integrated = validate("integration", fixed);
 			}
 		} catch (error) {
 			if (!(error instanceof AgentLimitReached)) throw error;
@@ -172,7 +171,7 @@ export async function runPlan(
 			lastIntegration = null;
 			unresolved = integrated.issues.map((issue) => ({
 				itemId: "*",
-				problem: `統整員回傳的結果不符合格式：${issuePath(issue)}：${issue.message}`,
+				problem: `統整員回傳的結果不符合格式：${formatIssue(issue)}`,
 			}));
 			continue;
 		}
@@ -225,10 +224,6 @@ export async function runPlan(
 	});
 }
 
-function issuePath(issue: ContractIssue): string {
-	return issue.path === "" ? "（根層級）" : issue.path;
-}
-
 function formatFixPrompt(
 	prompt: string,
 	previous: unknown,
@@ -237,7 +232,7 @@ function formatFixPrompt(
 	return [
 		prompt,
 		`你上一次回傳的統整結果不符合格式：\n${JSON.stringify(previous ?? null)}`,
-		`驗證錯誤（欄位路徑：訊息）：\n${issues.map((issue) => `- ${issuePath(issue)}：${issue.message}`).join("\n")}`,
+		`驗證錯誤（欄位路徑：訊息）：\n${formatIssueList(issues)}`,
 		"請只修正上述錯誤、其餘內容不要改，並回傳完整的統整結果。",
 	].join("\n\n");
 }

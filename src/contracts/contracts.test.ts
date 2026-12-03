@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type ContractKind, contractKinds, validate } from "./index.js";
+import {
+	type ContractKind,
+	contractKinds,
+	formatIssueList,
+	validate,
+} from "./index.js";
 
 const fixturesRoot = join(import.meta.dirname, "../../fixtures/contracts");
 
@@ -102,5 +107,16 @@ describe.each(contractKinds)("%s 格式", (kind) => {
 		expect(result.ok ? [] : result.issues.map((i) => i.path)).toEqual([
 			fixture.expectedIssuePath,
 		]);
+	});
+});
+
+describe("formatIssueList", () => {
+	it("每個問題一行，根層級的路徑寫成（根層級）", () => {
+		expect(
+			formatIssueList([
+				{ path: "days.0.title", message: "必填" },
+				{ path: "", message: "不是物件" },
+			]),
+		).toBe("- days.0.title：必填\n- （根層級）：不是物件");
 	});
 });
