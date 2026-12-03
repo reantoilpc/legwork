@@ -6,7 +6,7 @@ export type RoleConfig = Required<Pick<AgentOptions, "agentType">> &
 	Pick<AgentOptions, "effort">;
 
 export const roles: Record<RoleName, RoleConfig> = {
-	research: { agentType: "legwork-researcher" },
+	research: { agentType: "legwork-researcher", effort: "xhigh" },
 	review: { agentType: "legwork-reviewer", effort: "high" },
 	integrate: { agentType: "legwork-integrator", effort: "high" },
 };
