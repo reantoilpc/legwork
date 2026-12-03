@@ -7486,6 +7486,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     const withStats = (outcome, itinerary = null) => ({
       ...outcome,
       stats: session.ledger.stats(outcome.items, itinerary),
+      requirements: correctedInput.requirements,
       ...resumed && { resume: resumed.report }
     });
     const researched = session.summarize(await researchAll());

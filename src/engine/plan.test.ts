@@ -586,6 +586,21 @@ describe("擁有者修正假設", () => {
 		]);
 	});
 
+	it("結果的 requirements 含更正需求，存檔後 resume 才有這次實際用的需求清單", async () => {
+		const { run } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		const result = await run({ revise: correctHotelArea });
+
+		expect(result.requirements.requirements.map((r) => r.id)).toEqual([
+			...allRequirementIds,
+			"owner-correction-1",
+		]);
+		expect(result.requirements.budget).toEqual(requirements.budget);
+	});
+
 	it("統計中沿用上次結果的項目標為沿用，這次的 agent 與輪數都是 0", async () => {
 		const { run } = runtime({
 			review: reviewsCorrection,
@@ -1273,6 +1288,16 @@ describe("研究與審核沒有全部通過", () => {
 			"restaurants",
 		]);
 		expect(count(calls, "integrate")).toBe(0);
+	});
+
+	it("卡住的結果也帶這次用的需求清單", async () => {
+		const { run } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = await run();
+
+		expect(result.requirements).toEqual(requirements);
 	});
 
 	it("研究階段撞到 agent 上限時原樣回傳，不統整", async () => {

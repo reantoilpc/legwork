@@ -2,7 +2,10 @@ import type { PlanAssumption } from "../contracts/assumption.js";
 import { toWorkflowSchema, validate } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { Itinerary } from "../contracts/itinerary.js";
-import type { Requirement } from "../contracts/requirements.js";
+import type {
+	Requirement,
+	RequirementList,
+} from "../contracts/requirements.js";
 import {
 	AgentLimitReached,
 	defaultLimits,
@@ -49,9 +52,13 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
-/** agent 數只在 stats；每一種結果都附上由引擎計數的統計。只有接續時才有 resume。 */
+/**
+ * agent 數只在 stats；每一種結果都附上由引擎計數的統計。只有接續時才有 resume。
+ * requirements 是這次規劃實際用的需求清單（含更正需求），存檔後接續規劃時要用。
+ */
 export type PlanResult = PlanOutcome & {
 	stats: PlanStats;
+	requirements: RequirementList;
 	resume?: ResumeReport;
 };
 
@@ -104,6 +111,7 @@ export async function runPlan(
 	): PlanResult => ({
 		...outcome,
 		stats: session.ledger.stats(outcome.items, itinerary),
+		requirements: correctedInput.requirements,
 		...(resumed && { resume: resumed.report }),
 	});
 	const researched = session.summarize(await researchAll());
