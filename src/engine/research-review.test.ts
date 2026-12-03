@@ -11,6 +11,7 @@ import {
 	runResearchReview,
 	type WorkflowRuntime,
 } from "./research-review.js";
+import type { RoleName } from "./roles.js";
 
 const requirements: RequirementList = {
 	requirements: [
@@ -122,7 +123,7 @@ const researchSchema = JSON.stringify(toWorkflowSchema("research"));
 const verdictSchema = JSON.stringify(toWorkflowSchema("verdict"));
 
 function fakeAgent(script: Script) {
-	const calls: { role: "research" | "review"; itemId: string }[] = [];
+	const calls: { role: Exclude<RoleName, "integrate">; itemId: string }[] = [];
 	const agent = async (_prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role =

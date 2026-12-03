@@ -14,6 +14,7 @@ import type {
 	PassedItem,
 	WorkflowRuntime,
 } from "./research-review.js";
+import { type RoleName, roles } from "./roles.js";
 import type { IssueCounts, ItemStats } from "./stats.js";
 
 const requirements: RequirementList = {
@@ -131,7 +132,6 @@ function failing(itemId: string): ReviewVerdict {
 }
 
 type Reply = unknown | (() => Promise<unknown>);
-type Role = "research" | "review" | "integrate";
 
 /** 研究與審核依項目、統整依次數，依序回傳預先寫好的結果；用完就重複最後一個。 */
 interface Script {
@@ -140,24 +140,26 @@ interface Script {
 	integrate?: Reply[];
 }
 
-const schemaRoles: [string, Role][] = [
+const schemaRoles: [string, RoleName][] = [
 	[JSON.stringify(toWorkflowSchema("research")), "research"],
 	[JSON.stringify(toWorkflowSchema("verdict")), "review"],
 	[JSON.stringify(toWorkflowSchema("integration")), "integrate"],
 ];
 
 interface Call {
-	role: Role;
+	role: RoleName;
 	itemId?: string;
 	prompt: string;
 }
 
 function fakeAgent(script: Script) {
 	const calls: Call[] = [];
+	const dispatched: { role: RoleName; options: AgentOptions }[] = [];
 	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
 		if (!role) throw new Error(`未預期的 schema：${options.label}`);
+		dispatched.push({ role, options });
 		if (role === "integrate") {
 			const nth = calls.filter((call) => call.role === role).length;
 			calls.push({ role, prompt });
@@ -179,7 +181,7 @@ function fakeAgent(script: Script) {
 				: [passing(itemId)]);
 		return reply(replies[Math.min(nth, replies.length - 1)]);
 	};
-	return { agent, calls };
+	return { agent, calls, dispatched };
 }
 
 function reply(value: Reply): unknown {
@@ -197,10 +199,10 @@ function runtime(script: Script = {}) {
 			{ agent: fake.agent, parallel, log: () => {} },
 			{ ...baseInput, ...input },
 		);
-	return { run, calls: fake.calls };
+	return { run, calls: fake.calls, dispatched: fake.dispatched };
 }
 
-function count(calls: Call[], role: Role, itemId?: string): number {
+function count(calls: Call[], role: RoleName, itemId?: string): number {
 	return calls.filter(
 		(call) =>
 			call.role === role && (itemId === undefined || call.itemId === itemId),
@@ -263,6 +265,49 @@ function expectBalanced(result: PlanResult, calls: Call[]) {
 	).toBe(stats.agents);
 	expect(stats.agents).toBe(calls.length);
 }
+
+describe("依角色派 agent", () => {
+	it("研究、審核、統整派出時帶的是角色設定中的 agentType 與 effort", async () => {
+		const { run, dispatched } = runtime();
+
+		await run();
+
+		expect(new Set(dispatched.map((entry) => entry.role))).toEqual(
+			new Set(["research", "review", "integrate"]),
+		);
+		for (const { role, options } of dispatched) {
+			expect(options.agentType).toBe(roles[role].agentType);
+			expect(options.effort).toBe(roles[role].effort);
+		}
+	});
+
+	it("統整退回重查時，重派的研究員與審核員也帶角色設定中的 agentType 與 effort", async () => {
+		const { run, calls, dispatched } = runtime({
+			integrate: [
+				integration({ coveredRequirementIds: ["kid-nap", "stroller"] }),
+				integration(),
+			],
+		});
+
+		await run();
+
+		expect(count(calls, "research", "restaurants")).toBe(2);
+		const firstIntegrate = dispatched.findIndex(
+			(entry) => entry.role === "integrate",
+		);
+		const reworked = dispatched
+			.slice(firstIntegrate + 1)
+			.filter((entry) => entry.role !== "integrate");
+		expect(reworked.map((entry) => entry.role).sort()).toEqual([
+			"research",
+			"review",
+		]);
+		for (const { role, options } of reworked) {
+			expect(options.agentType).toBe(roles[role].agentType);
+			expect(options.effort).toBe(roles[role].effort);
+		}
+	});
+});
 
 describe("統整", () => {
 	it("全部項目通過後統整一次，涵蓋所有需求且沒有缺漏時回傳行程", async () => {
@@ -605,7 +650,7 @@ describe("擁有者修正假設", () => {
 
 		await run({ revise: correctHotelArea });
 
-		const prompts = (role: Role, itemId?: string) =>
+		const prompts = (role: RoleName, itemId?: string) =>
 			calls
 				.filter((call) => call.role === role && call.itemId === itemId)
 				.map((call) => call.prompt);

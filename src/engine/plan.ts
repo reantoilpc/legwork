@@ -24,6 +24,7 @@ import {
 	type ResumeReport,
 } from "./resume.js";
 import { assertValidRevision, planRevision, type Revision } from "./revise.js";
+import { roles } from "./roles.js";
 import type { Dispatch, PlanStats } from "./stats.js";
 
 export interface PlanLimits extends Limits {
@@ -131,7 +132,7 @@ export async function runPlan(
 					label: `統整：第 ${pass} 次`,
 					phase: "Integrate",
 					schema: toWorkflowSchema("integration"),
-					effort: "high",
+					...roles.integrate,
 				},
 				integration,
 			);

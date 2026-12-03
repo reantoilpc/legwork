@@ -8,6 +8,7 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { AgentOptions } from "../engine/research-review.js";
+import { type RoleName, roles } from "../engine/roles.js";
 import { buildWorkflow, workflowFile } from "./build.js";
 
 function workflowSource(): string {
@@ -142,11 +143,14 @@ function fakeAgent(
 ) {
 	const calls: string[] = [];
 	const phases = new Set<string | undefined>();
+	const dispatched: { role: RoleName | undefined; options: AgentOptions }[] =
+		[];
 	const agent = async (prompt: string, options: AgentOptions) => {
 		calls.push(options.label);
 		phases.add(options.phase);
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
+		dispatched.push({ role, options });
 		if (role === "integrate") {
 			return {
 				...integration,
@@ -171,7 +175,7 @@ function fakeAgent(
 			...extras[itemId],
 		};
 	};
-	return { agent, calls, phases };
+	return { agent, calls, phases, dispatched };
 }
 
 /**
@@ -250,6 +254,21 @@ describe("以 Workflow 執行打包產物", () => {
 		});
 		const declared = parseMeta().phases.map((phase) => phase.title);
 		expect([...phases].sort()).toEqual([...declared].sort());
+	});
+
+	it("打包產物派出的 agent 帶著角色設定中的 agentType 與 effort", async () => {
+		const { agent, dispatched } = fakeAgent();
+
+		await runWorkflow(agent, validArgs);
+
+		for (const roleName of ["research", "review", "integrate"] as const) {
+			const sent = dispatched.filter((entry) => entry.role === roleName);
+			expect(sent.length).toBeGreaterThan(0);
+			for (const { options } of sent) {
+				expect(options.agentType).toBe(roles[roleName].agentType);
+				expect(options.effort).toBe(roles[roleName].effort);
+			}
+		}
 	});
 
 	it("審核員附上假設時照樣通過，規劃結果列出假設與影響的項目", async () => {

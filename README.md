@@ -26,7 +26,7 @@ npm ci
 | `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
 | `npm run build:site`     | 由行程資料建置靜態行程網站                    |
 
-Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
+Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 與 agent 定義檔的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
 
 ## 資料格式
 
@@ -133,6 +133,25 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 
 研究員或審核員沒回傳合格結果的那一輪不參與比較，下一輪也因此沒有比較基準；統整退回重查是新的研究審核迴圈，不和退回前的輪比較。最後一輪沒有進展時算 `max-rounds`。
 
+## 依角色選模型
+
+研究員、審核員、統整員可以各用不同模型，每個角色的 `agentType` 與 `effort` 集中在 `src/engine/roles.ts`。Workflow 的 `agent()` 沒有 model 選項，模型由 `agentType` 指向的 `.claude/agents/legwork-*.md` frontmatter 的 `model` 決定。下表是說明，要改模型請改定義檔，不是改表格：
+
+| 角色   | agentType            | 模型              | effort |
+| ------ | -------------------- | ----------------- | ------ |
+| 研究員 | `legwork-researcher` | `claude-opus-5-5` | 不指定 |
+| 審核員 | `legwork-reviewer`   | `claude-opus-5-5` | `high` |
+| 統整員 | `legwork-integrator` | `claude-opus-5-5` | `high` |
+
+研究員曾試用 `claude-sonnet-5-5`，沙箱量測品質明顯下降而改回 Opus，見 `docs/experiments/14-sandbox-plan-run.md`「依角色選模型的量測」。
+
+三個定義檔放在本 repo 的 `.claude/agents/`，是資料 repo 的 payload。frontmatter 不寫 `tools`，研究員才能使用 WebSearch 與 WebFetch。`src/engine/roles.test.ts` 檢查定義檔存在、`name` 與設定一致、`model` 符合上表。
+
+資料 repo 缺少定義檔時，實測派出那個角色的 agent 會立即失敗（錯誤「agent type '…' not found」，那一次不花 token），但後果依角色不同，所以由 skill 的開始前檢查先擋下：
+
+- 缺研究員或審核員的定義檔：錯誤在引擎內被平行執行吞成「研究流程異常中止」，看不出是缺定義檔。
+- 缺統整員的定義檔：研究與審核會先照常跑完並花掉 token，到統整時整個 Workflow 才失敗。
+
 ## 引擎 skill
 
 `.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
@@ -140,6 +159,7 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - 規劃卡住（ready 以外的結果）時只寫 `requirements.json` 與 `plan-result.json` 並 commit，訊息標明「規劃卡住，等擁有者回答」；不寫 `itinerary.json`，網站不會發布半成品；已有上一版 ready 行程的旅行再規劃卡住時保留舊的 `itinerary.json`，網站維持上一版完整行程，並告訴擁有者「網站上仍是上一版行程，新的規劃卡住等你回答」。擁有者回答後，skill 把答案整理成需求、重新確認，再以 `resume` 接續，只重跑卡住與受影響的項目。
 
 - 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- 開始前檢查會確認資料 repo 有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`。
 - Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。
 
 ## 行程網站
