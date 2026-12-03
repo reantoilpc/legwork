@@ -6,11 +6,13 @@ import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
-import type {
-	ItemOutcome,
-	PassedItem,
-	ResearchTarget,
-} from "./research-review.js";
+import {
+	assertNoIssues,
+	mergeRerun,
+	passedItemIssues,
+	type RerunPlan,
+} from "./rerun.js";
+import type { PassedItem, ResearchTarget } from "./research-review.js";
 
 export interface AssumptionCorrection {
 	assumptionId: string;
@@ -68,6 +70,9 @@ export function revisionIssues(
 			}
 		});
 	});
+	issues.push(
+		...passedItemIssues(pack, revision.previous.items, "revise.previous.items"),
+	);
 	const previousIds = new Set(revision.previous.items.map((i) => i.itemId));
 	const missing = pack.items.filter((item) => !previousIds.has(item.id));
 	if (missing.length > 0) {
@@ -83,12 +88,7 @@ export function assertValidRevision(
 	pack: PackDefinition,
 	revision: Revision,
 ): void {
-	const issues = revisionIssues(pack, revision);
-	if (issues.length > 0) {
-		throw new Error(
-			`修正假設的輸入不合格：\n${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`,
-		);
-	}
+	assertNoIssues("修正假設", revisionIssues(pack, revision));
 }
 
 interface CorrectionRule {
@@ -125,11 +125,8 @@ function correctionRules(
 	);
 }
 
-export interface RevisionPlan {
+export interface RevisionPlan extends RerunPlan {
 	requirements: RequirementList;
-	targets: ResearchTarget[];
-	/** 依 pack 項目順序，把重跑結果放回上次結果的對應位置；reused 是沿用上次結果的項目。 */
-	merge(rerun: ItemOutcome[]): { items: ItemOutcome[]; reused: string[] };
 }
 
 export function planRevision(
@@ -157,19 +154,6 @@ export function planRevision(
 			],
 		},
 		targets,
-		merge: (rerun) => {
-			const reused: string[] = [];
-			const items = pack.items.flatMap((item): ItemOutcome[] => {
-				const fresh = rerun.find(({ itemId }) => itemId === item.id);
-				if (fresh) return [fresh];
-				const previous = revision.previous.items.find(
-					({ itemId }) => itemId === item.id,
-				);
-				if (!previous) return [];
-				reused.push(item.id);
-				return [previous];
-			});
-			return { items, reused };
-		},
+		merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun),
 	};
 }

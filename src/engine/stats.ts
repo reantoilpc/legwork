@@ -1,6 +1,6 @@
 import { forEachProvenance, type Itinerary } from "../contracts/itinerary.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
-import type { ItemOutcome } from "./research-review.js";
+import type { ItemOutcome, StopReason } from "./research-review.js";
 
 /** 派出 agent 的歸屬：某項目的一輪研究審核，或一次統整。 */
 export type Dispatch =
@@ -18,6 +18,8 @@ export interface ItemStats {
 	wastedAgents: number;
 	/** 最後一份審核結果的各級問題條數；從沒拿到合格審核結果時為 null。 */
 	issues: IssueCounts | null;
+	/** 卡住的項目為什麼停下來，`no-progress` 即提早停；其他狀態為 null。 */
+	stopReason: StopReason | null;
 }
 
 /** unmetRequirements 是審核員標為未達成的需求條數，其餘欄位是審核結果同名欄位的條數。 */
@@ -109,6 +111,7 @@ export class DispatchLedger {
 					? outcome.verdict
 					: outcome.lastAttempt.verdict,
 			),
+			stopReason: outcome.status === "stuck" ? outcome.stopReason : null,
 		};
 	}
 }

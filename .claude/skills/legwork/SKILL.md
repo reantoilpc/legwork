@@ -67,6 +67,19 @@ Workflow({ name: "legwork-plan", args: { requirements, pack, now } })
 - `pack`：`packs/travel.json` 的內容，原樣傳入。
 - `now`：目前時間，含時區的 ISO 8601（例如用 `date --iso-8601=seconds` 取得 `2027-01-10T21:05:00+08:00`）。
 
+### 接續卡住的規劃
+
+擁有者回答了上次卡住的問題（見第 4 步「其他 `status`」）時，改用接續方式執行，只重跑卡住與受影響的項目：
+
+```
+Workflow({ name: "legwork-plan", args: { requirements, pack, now, resume: { requirements: previousRequirements, items } } })
+```
+
+- `requirements`：加入擁有者答案後、重新確認過的需求清單。
+- `resume.requirements`：旅行資料夾 `requirements.json` 的內容（上次規劃用的需求清單）。
+- `resume.items`：`plan-result.json` 的 `items` 中 `status` 為 `passed` 的項目，原樣傳入，不要改寫（每個項目的 `researchedAt` 是它的研究時間）。
+- 要沿用的項目中只要有一個研究時間超過 14 天，Workflow 就整份重新規劃（結果的 `resume.status` 為 `expired`，`resume.stale` 列出過期的項目與研究時間），照實告訴擁有者這次沒有沿用，以及是哪個項目過期。
+
 Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄位路徑：修正後重新給擁有者確認，再執行一次。
 
 ### Workflow 無法使用時
@@ -86,13 +99,13 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 不論哪一種 `status`，都先用一兩句話依結果的 `stats` 告訴擁有者這次的花費與通過情形，數字照抄 `stats`，不要自己估算：
 
 - 派了幾個 agent（`stats.agents`）。
-- 這次有研究的項目（`stats.items` 中 `reused` 為 `false` 的）有幾個第 1 輪就通過（`passedFirstRound`）、幾個最終通過（`status` 為 `passed`）。修正假設時沿用上次結果的項目（`reused` 為 `true`）另外說明是沿用。
+- 這次有研究的項目（`stats.items` 中 `reused` 為 `false` 的）有幾個第 1 輪就通過（`passedFirstRound`）、幾個最終通過（`status` 為 `passed`）。修正假設或接續規劃時沿用上次結果的項目（`reused` 為 `true`）另外說明是沿用。
 
 例如：「這次派了 9 個 agent；3 個項目中 2 個第 1 輪就通過，3 個最終都通過。」
 
 ### `status` 為 `ready`
 
-1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋。
+1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋；接續規劃時寫回上次卡住時的同一個資料夾，不用再問。
 2. 寫入三個檔案（JSON，tab 縮排）：
 	- `requirements.json`：擁有者確認的需求清單。
 	- `itinerary.json`：結果的 `itinerary`。
@@ -100,11 +113,21 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
 4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；`unobtainable` 為 `true` 的是官方沒公告、查不到的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
 
-### 其他 `status`
+### 其他 `status`（規劃卡住）
 
-不寫任何檔案、不 commit。把問題**一次**整理給擁有者：
+1. 旅行資料夾與 ready 相同，出發年月取需求清單中的出發日期。只寫入兩個檔案（JSON，tab 縮排），**不寫 `itinerary.json`**，網站才不會發布半成品：
+	- `requirements.json`：這次執行用的需求清單。
+	- `plan-result.json`：Workflow 回傳的完整結果，接續時要用它已通過的 `items`。
+	- 資料夾裡已有上一版 ready 的 `itinerary.json`（再規劃時卡住）：保留不動、不刪除，網站維持上一版完整行程；上面兩個檔案照常覆寫。
+2. 只 `git add` 這個資料夾並 commit，訊息標明卡住，例如 `chore(trip): 2027-03 東京規劃卡住，等擁有者回答`。不要 push。
+3. 保留了上一版 `itinerary.json` 時，明確告訴擁有者：「網站上仍是上一版行程，新的規劃卡住等你回答。」
+4. 把問題**一次**整理給擁有者：
 
-- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因）；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
-- `needs-owner-decision`：逐一列出 `unresolved` 的 `itemId` 與 `problem`。
+	- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因），並依 `stopReason` 說明為什麼停下來：`no-progress` 是連續兩輪沒有進展而提早停、`max-rounds` 是重查輪數用完、`owner-questions-only` 是只剩要問擁有者的問題、`aborted` 是研究流程異常中止；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
+	- `needs-owner-decision`：逐一列出 `unresolved` 的 `itemId` 與 `problem`。
 
-擁有者回答後，把答案整理進需求清單，重新確認，再從第 3 步執行。
+擁有者回答後：
+
+1. 把答案整理成需求加進需求清單：`appliesTo` 指向卡住的項目（`itemId`），答案影響全部項目時用 `["*"]`。修改既有需求時保留原本的 `id`。
+2. 給擁有者看完整的需求清單並重新確認。
+3. 照第 3 步「接續卡住的規劃」執行 Workflow，再依結果回到第 4 步。

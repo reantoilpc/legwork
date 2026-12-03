@@ -53,6 +53,14 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 - 入口是 `src/workflow/entry.ts`，打包設定在 `src/workflow/build.ts`（esbuild）。
 - `args` 要有 `requirements`、`pack`、含時區的 `now`，`limits` 選填；不合格時會列出問題並在派出 agent 前停下。
 - 選填 `revise` 用來更正上次結果的假設：`previous` 放上次 ready 結果的 `items` 與 `assumptions`，`corrections` 列出 `{ assumptionId, correction }`；只重跑被更正假設影響的項目，再重新統整。
+- 選填 `resume` 用來在擁有者回答卡住的問題後接續上次的規劃，不能與 `revise` 同時使用：
+  - `requirements`：上次規劃用的需求清單；`items`：上次結果 `items` 中 `status` 為 `passed` 的項目，原樣傳入。
+  - 重跑的項目：上次沒通過的項目（卡住、中斷或結果中沒有的），加上受需求變更影響的已通過項目。需求變更指新增，或同一 `id` 的 `text`、`appliesTo` 改變；`appliesTo` 為 `*` 時影響全部項目。只刪除需求不重跑，統整時仍會對整份需求清單檢查涵蓋。其餘項目沿用上次結果，再照常統整。
+  - 過期依每個項目的研究時間判斷：要沿用的項目中只要有一個 `researchedAt` 距今（`now`）超過 14 天，就不沿用任何項目、整份重新規劃，剛好 14 天仍沿用；要重跑的項目不看研究時間。`researchedAt` 晚於 `now` 視為輸入不合格。
+  - 結果的 `resume` 說明這次怎麼接續：`{ status: "resumed", rerun }` 列出重跑的項目，`{ status: "expired", stale }` 表示因為過期整份重新規劃，`stale` 列出過期項目的 `itemId` 與 `researchedAt`。
+- 通過的項目都帶 `researchedAt`：通過審核那次規劃的 `now`，沿用上次結果（修正假設或接續）時保留原值，所以接續後又卡住、再接續時仍以最初的研究時間判斷過期。`revise` 沒有過期規則，但上次結果的項目同樣要帶 `researchedAt`。
+- `revise` 與 `resume` 的上次項目都不能有套件以外或重複的 `itemId`；`revise` 另外要涵蓋全部項目。
+- 卡住時結果的 `items` 也保留已通過項目的完整結果，下次接續直接取用。
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
@@ -67,8 +75,9 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
   - 最終採用的結果：`status` 為 `passed` 的項目最後一輪通過審核的研究。`passedFirstRound` 只在採用的結果來自這次第 1 輪時為 `true`；第 1 輪通過但被統整退回重查的，即使重查後通過也是 `false`。
   - `wastedAgents`：沒有成為最終採用結果的各輪派出的 agent，包括沒通過審核的輪、通過審核後被統整退回重查的那一輪（研究與審核都算），以及卡住或中斷項目的每一輪。
   - `issues`：項目最後一份審核結果的各級問題條數，沒拿到合格審核結果時為 `null`（見下方「審核問題分級」）。沿用的項目記上次的審核結果。
+  - `stopReason`：卡住的項目為什麼停下來，值同結果 `stuck[]` 的 `stopReason`（見下方「停止重查」）；`no-progress` 就是提早停。其他狀態為 `null`。
 - 整次的 `wastedAgents`：各項目的 `wastedAgents`，加上沒產出行程的統整（統整後仍有缺漏或格式不符）。
-- 修正假設時沿用上次結果的項目 `reused` 為 `true`，`totalRounds` 與 `agents` 都是 0，不重複計入上次的花費；沿用的項目若被統整退回重查，就改計這次的研究，`reused` 為 `false`。
+- 修正假設或接續規劃時沿用上次結果的項目 `reused` 為 `true`，`totalRounds` 與 `agents` 都是 0，不重複計入上次的花費；沿用的項目若被統整退回重查，就改計這次的研究，`reused` 為 `false`。
 - `information`：ready 時行程中實用資訊、待辦、時間表與雨天備案的 provenance 各狀態筆數（`verified`、`inferred`、`unconfirmed`）；沒有產出行程時為 `null`。
 
 由統計算出的指標（不存進結果）。「項目」只算 `reused` 為 `false` 的：
@@ -106,9 +115,24 @@ Biome 不檢查 `.claude/workflows/` 與 `SKILL.md`：Workflow 腳本有頂層 `
 
 `issues` 只記各項目最後一份審核結果；卡住的項目看它就知道卡在哪一級（未達成的需求、`fixes`、`questionsForOwner`）。
 
+### 停止重查
+
+項目沒通過時會重查，以下情況由程式停下來，標為卡住，結果的 `stuck[]` 與統計都以 `stopReason` 標明原因：
+
+| `stopReason`           | 情況                                                         |
+| ---------------------- | ------------------------------------------------------------ |
+| `no-progress`          | 提早停：連續兩輪合格審核結果之間沒有進展，輪數還沒用完就停   |
+| `max-rounds`           | 輪數用完（`maxRounds`）仍沒通過                              |
+| `owner-questions-only` | 需求都達成、沒有 `fixes`，只剩要問擁有者的問題，重查解決不了 |
+| `aborted`              | 研究流程異常中止                                             |
+
+沒有進展的判斷：這一輪與上一輪都拿到合格的審核結果，上一輪沒達成的需求（依適用需求逐條檢查）沒有任何一條在這一輪變成達成，**而且**這一輪的 `fixes` 條數沒有比上一輪少。只要有一條需求變成達成或 `fixes` 變少，就照常重查到輪數上限。研究員或審核員沒回傳合格結果的那一輪不參與比較，下一輪也因此沒有比較基準；統整退回重查是新的研究審核迴圈，不和退回前的輪比較。最後一輪沒有進展時算 `max-rounds`。
+
 ## 引擎 skill
 
 `.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
+
+- 規劃卡住（ready 以外的結果）時只寫 `requirements.json` 與 `plan-result.json` 並 commit，訊息標明「規劃卡住，等擁有者回答」；不寫 `itinerary.json`，網站不會發布半成品；已有上一版 ready 行程的旅行再規劃卡住時保留舊的 `itinerary.json`，網站維持上一版完整行程，並告訴擁有者「網站上仍是上一版行程，新的規劃卡住等你回答」。擁有者回答後，skill 把答案整理成需求、重新確認，再以 `resume` 接續，只重跑卡住與受影響的項目。
 
 - 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
 - Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。

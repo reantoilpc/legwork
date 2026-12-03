@@ -6922,7 +6922,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         wastedAgents: agents - (adopted?.agents ?? 0),
         issues: countIssues(
           outcome.status === "passed" ? outcome.verdict : outcome.lastAttempt.verdict
-        )
+        ),
+        stopReason: outcome.status === "stuck" ? outcome.stopReason : null
       };
     }
   };
@@ -6977,15 +6978,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return this.runtime.agent(prompt, options);
     }
     allItems() {
-      return this.input.pack.items.map((item) => ({
-        item,
-        problems: [],
-        prior: null
-      }));
+      return this.input.pack.items.map(freshTarget);
     }
     summarize(items) {
-      const stuck = items.filter((outcome) => outcome.status === "stuck").map(({ itemId, questions, problems }) => ({
+      const stuck = items.filter((outcome) => outcome.status === "stuck").map(({ itemId, stopReason, questions, problems }) => ({
         itemId,
+        stopReason,
         questions,
         problems
       }));
@@ -7018,6 +7016,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         let last = { research: prior, verdict: null };
         let problems = initialProblems;
         const ownerQuestions = /* @__PURE__ */ new Set();
+        let previousVerdict = null;
         this.ledger.researching(item.id);
         try {
           for (let round = 1; round <= limits.maxRounds; round++) {
@@ -7046,6 +7045,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             );
             last = { research: last.research, verdict: null };
             if (!researched.ok) {
+              previousVerdict = null;
               problems = ["研究員沒有回傳符合格式的研究結果"];
               continue;
             }
@@ -7063,6 +7063,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               )
             );
             if (!reviewed.ok) {
+              previousVerdict = null;
               problems = ["審核員沒有回傳符合格式的審核結果"];
               continue;
             }
@@ -7078,6 +7079,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 itemId: item.id,
                 status: "passed",
                 rounds: round,
+                researchedAt: input.now,
                 research,
                 verdict,
                 assumptions: reviewAssumptions(item.id, verdict),
@@ -7089,20 +7091,28 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             }
             if (unmet.length === 0 && verdict.fixes.length === 0 && verdict.questionsForOwner.length > 0) {
               runtime.log(`${item.title} 第 ${round} 輪只剩要問擁有者的問題`);
-              return stuck(round, ["只剩要問擁有者的問題，重查無法解決"]);
+              return stuck(round, "owner-questions-only", [
+                "只剩要問擁有者的問題，重查無法解決"
+              ]);
+            }
+            problems = reviewProblems(verdict, unmet);
+            if (round < limits.maxRounds && previousVerdict && !madeProgress(previousVerdict, verdict, requirements)) {
+              runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
+              return stuck(round, "no-progress", problems);
             }
             runtime.log(`${item.title} 第 ${round} 輪未通過`);
-            problems = reviewProblems(verdict, unmet);
+            previousVerdict = verdict;
           }
         } catch (error2) {
           if (!(error2 instanceof AgentLimitReached)) throw error2;
           return { itemId: item.id, status: "interrupted", lastAttempt: last };
         }
-        return stuck(limits.maxRounds, problems);
-        function stuck(rounds, reasons) {
+        return stuck(limits.maxRounds, "max-rounds", problems);
+        function stuck(rounds, stopReason, reasons) {
           return {
             itemId: item.id,
             status: "stuck",
+            stopReason,
             rounds,
             lastAttempt: last,
             questions: [...ownerQuestions],
@@ -7117,6 +7127,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         ({ item }, index) => outcomes[index] ?? {
           itemId: item.id,
           status: "stuck",
+          stopReason: "aborted",
           rounds: 0,
           lastAttempt: noAttempt(),
           questions: [],
@@ -7127,6 +7138,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   };
   var AgentLimitReached = class extends Error {
   };
+  function freshTarget(item) {
+    return { item, problems: [], prior: null };
+  }
   function assertEveryItemHasRequirements(input) {
     const uncovered = input.pack.items.filter(
       (item) => applicableRequirements(input.requirements, item).length === 0
@@ -7183,6 +7197,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       ...note
     }));
   }
+  function madeProgress(previous, current, requirements) {
+    const stillUnmet = new Set(
+      unmetRequirements(current, requirements).map((r) => r.id)
+    );
+    const newlyMet = unmetRequirements(previous, requirements).some(
+      (requirement) => !stillUnmet.has(requirement.id)
+    );
+    return newlyMet || current.fixes.length < previous.fixes.length;
+  }
   function reviewProblems(verdict, unmet) {
     if (verdict.fixes.length > 0) return verdict.fixes;
     if (unmet.length > 0) {
@@ -7229,6 +7252,113 @@ ${JSON.stringify(research)}`,
     ].join("\n\n");
   }
 
+  // src/engine/rerun.ts
+  function mergeRerun(pack, previousItems, rerun) {
+    const reused = [];
+    const items = pack.items.flatMap((item) => {
+      const fresh = rerun.find(({ itemId }) => itemId === item.id);
+      if (fresh) return [fresh];
+      const previous = previousItems.find(({ itemId }) => itemId === item.id);
+      if (!previous) return [];
+      reused.push(item.id);
+      return [previous];
+    });
+    return { items, reused };
+  }
+  function passedItemIssues(pack, items, path) {
+    const itemIds = new Set(pack.items.map((item) => item.id));
+    const seen = /* @__PURE__ */ new Set();
+    return items.flatMap(({ itemId }, index) => {
+      const itemPath = `${path}.${index}.itemId`;
+      const duplicate = seen.has(itemId);
+      seen.add(itemId);
+      if (!itemIds.has(itemId)) {
+        return [{ path: itemPath, message: `套件沒有研究項目「${itemId}」` }];
+      }
+      if (duplicate) {
+        return [
+          { path: itemPath, message: duplicateMessage("研究項目")(itemId) }
+        ];
+      }
+      return [];
+    });
+  }
+  function assertNoIssues(what, issues) {
+    if (issues.length > 0) {
+      throw new Error(
+        `${what}的輸入不合格：
+${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
+      );
+    }
+  }
+
+  // src/engine/resume.ts
+  var maxAgeDays = 14;
+  var dayMs = 24 * 60 * 60 * 1e3;
+  function resumeIssues(pack, now, resume) {
+    const issues = passedItemIssues(pack, resume.items, "resume.items");
+    resume.items.forEach(({ researchedAt }, index) => {
+      if (ageMs(researchedAt, now) < 0) {
+        issues.push({
+          path: `resume.items.${index}.researchedAt`,
+          message: `研究時間 ${researchedAt} 晚於現在時間 ${now}`
+        });
+      }
+    });
+    return issues;
+  }
+  function assertValidResume(pack, now, resume) {
+    assertNoIssues("接續規劃", resumeIssues(pack, now, resume));
+  }
+  function planResume(pack, requirements, resume, now) {
+    const changed = changedRequirements(resume.requirements, requirements);
+    const targets = pack.items.flatMap((item) => {
+      const previous = resume.items.find(({ itemId }) => itemId === item.id);
+      if (!previous) return [freshTarget(item)];
+      const affecting = changed.filter(
+        ({ appliesTo }) => appliesTo.includes("*") || appliesTo.includes(item.id)
+      );
+      if (affecting.length === 0) return [];
+      return [
+        {
+          item,
+          problems: affecting.map(
+            ({ id, text }) => `需求有變更：[${id}] ${text}`
+          ),
+          prior: previous.research
+        }
+      ];
+    });
+    const rerun = new Set(targets.map(({ item }) => item.id));
+    const stale = pack.items.flatMap((item) => {
+      const previous = resume.items.find(({ itemId }) => itemId === item.id);
+      if (!previous || rerun.has(item.id)) return [];
+      if (ageMs(previous.researchedAt, now) <= maxAgeDays * dayMs) return [];
+      return [{ itemId: item.id, researchedAt: previous.researchedAt }];
+    });
+    if (stale.length > 0) {
+      return { report: { status: "expired", stale }, plan: null };
+    }
+    return {
+      report: { status: "resumed", rerun: [...rerun] },
+      plan: {
+        targets,
+        merge: (results) => mergeRerun(pack, resume.items, results)
+      }
+    };
+  }
+  function changedRequirements(previous, current) {
+    const before = new Map(previous.requirements.map((r) => [r.id, r]));
+    const appliesToKey = ({ appliesTo }) => [...appliesTo].sort().join("\n");
+    return current.requirements.filter((requirement) => {
+      const old = before.get(requirement.id);
+      return !old || old.text !== requirement.text || appliesToKey(old) !== appliesToKey(requirement);
+    });
+  }
+  function ageMs(since, now) {
+    return new Date(now).getTime() - new Date(since).getTime();
+  }
+
   // src/engine/revise.ts
   function revisionIssues(pack, revision) {
     const issues = [];
@@ -7271,6 +7401,9 @@ ${JSON.stringify(research)}`,
         }
       });
     });
+    issues.push(
+      ...passedItemIssues(pack, revision.previous.items, "revise.previous.items")
+    );
     const previousIds = new Set(revision.previous.items.map((i) => i.itemId));
     const missing = pack.items.filter((item) => !previousIds.has(item.id));
     if (missing.length > 0) {
@@ -7282,13 +7415,7 @@ ${JSON.stringify(research)}`,
     return issues;
   }
   function assertValidRevision(pack, revision) {
-    const issues = revisionIssues(pack, revision);
-    if (issues.length > 0) {
-      throw new Error(
-        `修正假設的輸入不合格：
-${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
-      );
-    }
+    assertNoIssues("修正假設", revisionIssues(pack, revision));
   }
   function correctionRules(requirements, revision) {
     const used = new Set(requirements.requirements.map(({ id }) => id));
@@ -7329,20 +7456,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         ]
       },
       targets,
-      merge: (rerun) => {
-        const reused = [];
-        const items = pack.items.flatMap((item) => {
-          const fresh = rerun.find(({ itemId }) => itemId === item.id);
-          if (fresh) return [fresh];
-          const previous = revision.previous.items.find(
-            ({ itemId }) => itemId === item.id
-          );
-          if (!previous) return [];
-          reused.push(item.id);
-          return [previous];
-        });
-        return { items, reused };
-      }
+      merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun)
     };
   }
 
@@ -7351,21 +7465,27 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
     ...defaultLimits,
     maxIntegrationPasses: 2
   };
+  var resumeWithRevisionMessage = "resume 不能與 revise 同時使用：先接續卡住的規劃，拿到 ready 結果後再修正假設";
   var invalidIntegrationProblem = "統整員沒有回傳符合格式的統整結果";
   async function runPlan(runtime, input) {
     const limits = resolvePlanLimits(input.limits);
+    if (input.resume && input.revise) throw new Error(resumeWithRevisionMessage);
+    if (input.resume) assertValidResume(input.pack, input.now, input.resume);
     if (input.revise) assertValidRevision(input.pack, input.revise);
     const revision = input.revise && planRevision(input.pack, input.requirements, input.revise);
     const correctedInput = revision ? { ...input, requirements: revision.requirements } : input;
+    const resumed = input.resume && planResume(input.pack, input.requirements, input.resume, input.now);
+    const rerunPlan = revision ?? resumed?.plan;
     const session = new ResearchSession(runtime, correctedInput, limits);
     const withStats = (outcome, itinerary = null) => ({
       ...outcome,
-      stats: session.ledger.stats(outcome.items, itinerary)
+      stats: session.ledger.stats(outcome.items, itinerary),
+      ...resumed && { resume: resumed.report }
     });
     const researched = session.summarize(await researchAll());
     async function researchAll() {
-      if (!revision) return session.research(session.allItems());
-      const merged = revision.merge(await session.research(revision.targets));
+      if (!rerunPlan) return session.research(session.allItems());
+      const merged = rerunPlan.merge(await session.research(rerunPlan.targets));
       session.ledger.markReused(merged.reused);
       return merged.items;
     }
@@ -7657,21 +7777,22 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       maxAgents: number2().int().positive().optional(),
       maxIntegrationPasses: number2().int().positive().optional()
     }).optional(),
-    revise: unknown().optional()
+    revise: unknown().optional(),
+    resume: unknown().optional()
+  });
+  var PassedItemShape = strictObject({
+    itemId: Id,
+    status: literal("passed"),
+    rounds: number2().int().positive(),
+    researchedAt: Timestamp,
+    research: unknown(),
+    verdict: unknown(),
+    assumptions: array(ReviewAssumption),
+    suggestions: array(Assumption)
   });
   var RevisionShape = strictObject({
     previous: strictObject({
-      items: array(
-        strictObject({
-          itemId: Id,
-          status: literal("passed"),
-          rounds: number2().int().positive(),
-          research: unknown(),
-          verdict: unknown(),
-          assumptions: array(ReviewAssumption),
-          suggestions: array(Assumption)
-        })
-      ),
+      items: array(PassedItemShape),
       assumptions: array(PlanAssumption)
     }),
     corrections: array(
@@ -7680,6 +7801,10 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
         correction: NonEmptyText
       })
     )
+  });
+  var ResumeShape = strictObject({
+    requirements: unknown(),
+    items: array(PassedItemShape)
   });
   function parseArgs(args) {
     const shape = ArgsShape.safeParse(args);
@@ -7690,14 +7815,21 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       shape.success ? shape.data.revise : void 0,
       pack.ok ? pack.value : void 0
     );
-    if (!shape.success || !requirements.ok || !pack.ok || !revision.ok) {
+    const resume = parseResume(
+      shape.success ? shape.data.resume : void 0,
+      pack.ok && shape.success ? { pack: pack.value, now: shape.data.now } : void 0
+    );
+    const exclusive = shape.success && shape.data.resume !== void 0 && shape.data.revise !== void 0 ? [problemLine(["resume"], resumeWithRevisionMessage)] : [];
+    if (!shape.success || !requirements.ok || !pack.ok || !revision.ok || !resume.ok || exclusive.length > 0) {
       const problems = [
         ...shape.success ? [] : shape.error.issues.map(
           (issue2) => problemLine(issue2.path.map(String), issue2.message)
         ),
         ...requirements.ok ? [] : issueLines("requirements", requirements.issues),
         ...pack.ok ? [] : issueLines("pack", pack.issues),
-        ...revision.ok ? [] : revision.problems
+        ...revision.ok ? [] : revision.problems,
+        ...resume.ok ? [] : resume.problems,
+        ...exclusive
       ];
       throw new Error(
         `Workflow 輸入不合格：
@@ -7709,7 +7841,8 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       pack: pack.value,
       now: shape.data.now,
       limits: shape.data.limits,
-      ...revision.value && { revise: revision.value }
+      ...revision.value && { revise: revision.value },
+      ...resume.value && { resume: resume.value }
     };
   }
   function parseRevision(raw, pack) {
@@ -7723,25 +7856,14 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
         )
       };
     }
-    const problems = [];
-    const items = shape.data.previous.items.map((item, index) => {
-      const prefix = `revise.previous.items.${index}`;
-      const research = validate2("research", item.research);
-      const verdict = validate2("verdict", item.verdict);
-      if (!research.ok) {
-        problems.push(...issueLines(`${prefix}.research`, research.issues));
-      }
-      if (!verdict.ok) {
-        problems.push(...issueLines(`${prefix}.verdict`, verdict.issues));
-      }
-      return research.ok && verdict.ok ? { ...item, research: research.value, verdict: verdict.value } : null;
-    });
+    const items = parsePassedItems(
+      shape.data.previous.items,
+      "revise.previous.items"
+    );
+    const problems = [...items.problems];
     const value = {
       ...shape.data,
-      previous: {
-        ...shape.data.previous,
-        items: items.filter((item) => item !== null)
-      }
+      previous: { ...shape.data.previous, items: items.value }
     };
     if (pack && problems.length === 0) {
       problems.push(
@@ -7751,6 +7873,55 @@ ${problems.map((p) => `- ${p}`).join("\n")}`
       );
     }
     return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
+  }
+  function parseResume(raw, context) {
+    if (raw === void 0) return { ok: true, value: void 0 };
+    const shape = ResumeShape.safeParse(raw);
+    if (!shape.success) {
+      return {
+        ok: false,
+        problems: shape.error.issues.map(
+          (issue2) => problemLine(["resume", ...issue2.path.map(String)], issue2.message)
+        )
+      };
+    }
+    const requirements = validate2("requirements", shape.data.requirements);
+    const items = parsePassedItems(shape.data.items, "resume.items");
+    const problems = [
+      ...requirements.ok ? [] : issueLines("resume.requirements", requirements.issues),
+      ...items.problems
+    ];
+    if (!requirements.ok || problems.length > 0) return { ok: false, problems };
+    const value = {
+      requirements: requirements.value,
+      items: items.value
+    };
+    if (context) {
+      problems.push(
+        ...resumeIssues(context.pack, context.now, value).map(
+          ({ path, message }) => problemLine([path], message)
+        )
+      );
+    }
+    return problems.length > 0 ? { ok: false, problems } : { ok: true, value };
+  }
+  function parsePassedItems(items, field) {
+    const parsed = items.map((item, index) => {
+      const prefix = `${field}.${index}`;
+      const research = validate2("research", item.research);
+      const verdict = validate2("verdict", item.verdict);
+      return {
+        value: research.ok && verdict.ok ? [{ ...item, research: research.value, verdict: verdict.value }] : [],
+        problems: [
+          ...research.ok ? [] : issueLines(`${prefix}.research`, research.issues),
+          ...verdict.ok ? [] : issueLines(`${prefix}.verdict`, verdict.issues)
+        ]
+      };
+    });
+    return {
+      value: parsed.flatMap(({ value }) => value),
+      problems: parsed.flatMap(({ problems }) => problems)
+    };
   }
   function issueLines(field, issues) {
     return issues.map(
