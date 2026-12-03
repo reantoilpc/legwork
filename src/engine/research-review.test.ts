@@ -11,6 +11,7 @@ import {
 	runResearchReview,
 	type WorkflowRuntime,
 } from "./research-review.js";
+import { roles } from "./roles.js";
 
 const requirements: RequirementList = {
 	requirements: [
@@ -123,6 +124,8 @@ const verdictSchema = JSON.stringify(toWorkflowSchema("verdict"));
 
 function fakeAgent(script: Script) {
 	const calls: { role: "research" | "review"; itemId: string }[] = [];
+	const dispatched: { role: "research" | "review"; options: AgentOptions }[] =
+		[];
 	const agent = async (_prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role =
@@ -140,13 +143,14 @@ function fakeAgent(script: Script) {
 			(call) => call.role === role && call.itemId === itemId,
 		).length;
 		calls.push({ role, itemId });
+		dispatched.push({ role, options });
 		const replies =
 			script[role]?.[itemId] ??
 			(role === "research" ? [research] : [passing(itemId)]);
 		const reply = replies[Math.min(nth, replies.length - 1)];
 		return typeof reply === "function" ? reply() : reply;
 	};
-	return { agent, calls };
+	return { agent, calls, dispatched };
 }
 
 // 與 Workflow 相同：thunk 丟出的例外被吞成 null
@@ -160,7 +164,7 @@ function runtime(script: Script = {}) {
 			{ agent: fake.agent, parallel, log: () => {} },
 			{ ...baseInput, ...input },
 		);
-	return { run, calls: fake.calls };
+	return { run, calls: fake.calls, dispatched: fake.dispatched };
 }
 
 function item(
@@ -173,6 +177,18 @@ function item(
 }
 
 describe("研究與審核迴圈", () => {
+	it("研究員與審核員派出時帶的是角色設定中的 agentType 與 effort", async () => {
+		const { run, dispatched } = runtime();
+
+		await run();
+
+		expect(dispatched.length).toBeGreaterThan(0);
+		for (const { role, options } of dispatched) {
+			expect(options.agentType).toBe(roles[role].agentType);
+			expect(options.effort).toBe(roles[role].effort);
+		}
+	});
+
 	it("每個研究項目都經過研究與審核，全部通過時狀態為全部通過", async () => {
 		const { run, calls } = runtime();
 

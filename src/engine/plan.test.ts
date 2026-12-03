@@ -14,6 +14,7 @@ import type {
 	PassedItem,
 	WorkflowRuntime,
 } from "./research-review.js";
+import { roles } from "./roles.js";
 import type { IssueCounts, ItemStats } from "./stats.js";
 
 const requirements: RequirementList = {
@@ -154,10 +155,12 @@ interface Call {
 
 function fakeAgent(script: Script) {
 	const calls: Call[] = [];
+	const dispatched: { role: Role; options: AgentOptions }[] = [];
 	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role = schemaRoles.find(([known]) => known === schema)?.[1];
 		if (!role) throw new Error(`未預期的 schema：${options.label}`);
+		dispatched.push({ role, options });
 		if (role === "integrate") {
 			const nth = calls.filter((call) => call.role === role).length;
 			calls.push({ role, prompt });
@@ -179,7 +182,7 @@ function fakeAgent(script: Script) {
 				: [passing(itemId)]);
 		return reply(replies[Math.min(nth, replies.length - 1)]);
 	};
-	return { agent, calls };
+	return { agent, calls, dispatched };
 }
 
 function reply(value: Reply): unknown {
@@ -197,7 +200,7 @@ function runtime(script: Script = {}) {
 			{ agent: fake.agent, parallel, log: () => {} },
 			{ ...baseInput, ...input },
 		);
-	return { run, calls: fake.calls };
+	return { run, calls: fake.calls, dispatched: fake.dispatched };
 }
 
 function count(calls: Call[], role: Role, itemId?: string): number {
@@ -263,6 +266,22 @@ function expectBalanced(result: PlanResult, calls: Call[]) {
 	).toBe(stats.agents);
 	expect(stats.agents).toBe(calls.length);
 }
+
+describe("依角色派 agent", () => {
+	it("研究、審核、統整派出時帶的是角色設定中的 agentType 與 effort", async () => {
+		const { run, dispatched } = runtime();
+
+		await run();
+
+		expect(new Set(dispatched.map((d) => d.role))).toEqual(
+			new Set(["research", "review", "integrate"]),
+		);
+		for (const { role, options } of dispatched) {
+			expect(options.agentType).toBe(roles[role].agentType);
+			expect(options.effort).toBe(roles[role].effort);
+		}
+	});
+});
 
 describe("統整", () => {
 	it("全部項目通過後統整一次，涵蓋所有需求且沒有缺漏時回傳行程", async () => {

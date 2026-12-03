@@ -6870,6 +6870,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return path.map(String).join(".");
   }
 
+  // src/engine/roles.ts
+  var roles = {
+    research: { agentType: "legwork-researcher" },
+    review: { agentType: "legwork-reviewer", effort: "high" },
+    integrate: { agentType: "legwork-integrator", effort: "high" }
+  };
+
   // src/engine/stats.ts
   var DispatchLedger = class {
     dispatches = [];
@@ -7039,7 +7046,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 {
                   label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
                   phase: "Research",
-                  schema: toWorkflowSchema("research")
+                  schema: toWorkflowSchema("research"),
+                  ...roles.research
                 }
               )
             );
@@ -7058,7 +7066,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                   label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
                   phase: "Research",
                   schema: toWorkflowSchema("verdict"),
-                  effort: "high"
+                  ...roles.review
                 }
               )
             );
@@ -7505,7 +7513,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
             label: `統整：第 ${pass} 次`,
             phase: "Integrate",
             schema: toWorkflowSchema("integration"),
-            effort: "high"
+            ...roles.integrate
           },
           integration
         );

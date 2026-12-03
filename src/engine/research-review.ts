@@ -12,6 +12,7 @@ import type {
 } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import { roles } from "./roles.js";
 import { type Dispatch, DispatchLedger } from "./stats.js";
 
 export interface AgentOptions {
@@ -20,6 +21,8 @@ export interface AgentOptions {
 	phase?: string;
 	schema?: WorkflowSchema;
 	effort?: "low" | "medium" | "high";
+	/** 指向資料 repo 的 `.claude/agents/<agentType>.md`，決定 agent 使用的模型。 */
+	agentType?: string;
 }
 
 export interface WorkflowRuntime {
@@ -240,6 +243,7 @@ export class ResearchSession {
 								label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
 								phase: "Research",
 								schema: toWorkflowSchema("research"),
+								...roles.research,
 							},
 						),
 					);
@@ -259,7 +263,7 @@ export class ResearchSession {
 								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 								phase: "Research",
 								schema: toWorkflowSchema("verdict"),
-								effort: "high",
+								...roles.review,
 							},
 						),
 					);

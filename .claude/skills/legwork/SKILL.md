@@ -12,6 +12,7 @@ description: Legwork 規劃引擎。擁有者在資料 repo 說「我要規劃�
 ## 0. 開始前檢查
 
 - 確認目前目錄是 git repo，且有 `.claude/workflows/legwork-plan.js`。
+- 確認有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`；Workflow 依這三個 agent 類型選模型，缺任何一個 Workflow 都會出錯。
 - 確認你有 Workflow 工具。
 - 確認 `.claude/settings.json` 的 `permissions.allow` 含 `WebSearch` 與 `WebFetch`。Workflow 裡的研究員無法跳出權限確認，沒放行就查不到任何來源，每一輪審核都會因缺來源而不通過。
 - 任一項不成立就照「Workflow 無法使用時」停止，不要先開始追問。
@@ -101,6 +102,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 | --- | --- |
 | 沒有 Workflow 工具 | 需要支援 Workflow 的 Claude Code；Pro 方案要在 `/config` 開啟 Dynamic workflows |
 | `Workflow "legwork-plan" not found`，或沒有 `.claude/workflows/legwork-plan.js` | 資料 repo 要有 `.claude/workflows/legwork-plan.js`；剛加入的話要開新的工作階段才會載入 |
+| 缺少 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md` 或 `legwork-integrator.md` | 資料 repo 要有這三個 agent 定義檔（Workflow 依它們選模型）；剛加入的話要開新的工作階段才會載入 |
 | 被拒絕，或 `Review dynamic workflow before running` | 在資料 repo 的 `.claude/settings.json` 的 `permissions.allow` 加入 `Workflow(legwork-plan)`；互動模式也可以在審閱畫面選「don't ask again」 |
 | `.claude/settings.json` 沒放行 `WebSearch`、`WebFetch` | 在 `permissions.allow` 加入 `WebSearch` 與 `WebFetch`，改完要開新的工作階段 |
 | 其他錯誤 | 原樣轉述錯誤訊息 |
