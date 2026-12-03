@@ -455,6 +455,7 @@ describe("擁有者修正假設", () => {
 			itemId,
 			status: "passed",
 			rounds: 1,
+			researchedAt: "2027-01-10T09:00:00+08:00",
 			research: { summary: `${itemId} 上次的研究`, entries: [] },
 			verdict: assuming(itemId, assumptions),
 			assumptions: assumptions.map((text, index) => ({
@@ -533,6 +534,11 @@ describe("擁有者修正假設", () => {
 		]);
 		expect(result.items[0]).toEqual(previous.items[0]);
 		expect(result.items[1]?.research).toEqual(researchFor("restaurants", 1));
+		expect(result.items.map((item) => item.researchedAt)).toEqual([
+			"2027-01-10T09:00:00+08:00",
+			baseInput.now,
+			baseInput.now,
+		]);
 	});
 
 	it("統計中沿用上次結果的項目標為沿用，這次的 agent 與輪數都是 0", async () => {
@@ -805,6 +811,31 @@ describe("擁有者修正假設", () => {
 			},
 			"revise.previous.items",
 		],
+		[
+			"上次結果的項目不在套件中",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					items: [
+						...previous.items,
+						{ ...previousItem("tickets", []), itemId: "tickets" },
+					],
+				},
+			},
+			"revise.previous.items.3.itemId",
+		],
+		[
+			"上次結果的項目重複",
+			{
+				...correctHotelArea,
+				previous: {
+					...previous,
+					items: [...previous.items, ...previous.items.slice(0, 1)],
+				},
+			},
+			"revise.previous.items.3.itemId",
+		],
 	])("%s時丟出列出問題的錯誤，且不派出 agent", async (_case, revise, path) => {
 		const { run, calls } = runtime();
 
@@ -814,14 +845,14 @@ describe("擁有者修正假設", () => {
 });
 
 describe("接續卡住的規劃", () => {
-	const plannedAt = baseInput.now;
-
-	/** 上次規劃 restaurants 卡住，其餘通過；回傳結果中通過的項目。 */
-	async function stuckOnRestaurants(): Promise<PassedItem[]> {
+	/** 規劃時 restaurants 卡住，其餘通過；回傳結果中通過的項目。 */
+	async function stuckOnRestaurants(
+		input: Partial<PlanInput> = {},
+	): Promise<PassedItem[]> {
 		const { run } = runtime({
 			review: { restaurants: [failing("restaurants")] },
 		});
-		const stuck = expectStatus(await run(), "needs-owner-input");
+		const stuck = expectStatus(await run(input), "needs-owner-input");
 		return stuck.items.filter((item) => item.status === "passed");
 	}
 
@@ -856,11 +887,11 @@ describe("接續卡住的規劃", () => {
 		};
 	}
 
-	it("卡住的結果帶著規劃時間與已通過項目的完整結果，接續時只重跑卡住的項目，其餘沿用再統整", async () => {
+	it("卡住的結果帶著已通過項目的完整結果與研究時間，接續時只重跑卡住的項目，其餘沿用再統整", async () => {
 		const passed = await stuckOnRestaurants();
-		expect(passed.map((item) => item.itemId)).toEqual([
-			"attractions",
-			"lodging",
+		expect(passed.map((item) => [item.itemId, item.researchedAt])).toEqual([
+			["attractions", baseInput.now],
+			["lodging", baseInput.now],
 		]);
 		const { run, calls } = runtime({
 			review: { restaurants: [checks("restaurants", ["walk-20min"])] },
@@ -875,7 +906,7 @@ describe("接續卡住的規劃", () => {
 			await run({
 				requirements: answered,
 				now: "2027-01-21T09:00:00+08:00",
-				resume: { plannedAt, requirements, items: passed },
+				resume: { requirements, items: passed },
 			}),
 			"ready",
 		);
@@ -884,7 +915,6 @@ describe("接續卡住的規劃", () => {
 		expect(count(calls, "research", "lodging")).toBe(0);
 		expect(count(calls, "research", "restaurants")).toBe(1);
 		expect(count(calls, "integrate")).toBe(1);
-		expect(result.plannedAt).toBe("2027-01-21T09:00:00+08:00");
 		expect(result.resume).toEqual({
 			status: "resumed",
 			rerun: ["restaurants"],
@@ -895,6 +925,7 @@ describe("接續卡住的規劃", () => {
 			"lodging",
 		]);
 		expect(result.items[0]).toEqual(passed[0]);
+		expect(result.items[1]?.researchedAt).toBe("2027-01-21T09:00:00+08:00");
 		expect(result.stats.items.map((item) => item.reused)).toEqual([
 			true,
 			false,
@@ -963,7 +994,7 @@ describe("接續卡住的規劃", () => {
 			const result = expectStatus(
 				await run({
 					requirements: { ...requirements, requirements: changed },
-					resume: { plannedAt, requirements, items: passed },
+					resume: { requirements, items: passed },
 				}),
 				"ready",
 			);
@@ -976,6 +1007,34 @@ describe("接續卡住的規劃", () => {
 			}
 		},
 	);
+
+	it("需求的適用項目只換順序不算變更", async () => {
+		const passed = await stuckOnRestaurants();
+		const withAppliesTo = (appliesTo: string[]): RequirementList => ({
+			...requirements,
+			requirements: requirements.requirements.map((requirement) =>
+				requirement.id === "kid-menu"
+					? { ...requirement, appliesTo }
+					: requirement,
+			),
+		});
+		const { run } = runtime({
+			review: { lodging: [checks("lodging", ["kid-menu"])] },
+		});
+
+		const result = await run({
+			requirements: withAppliesTo(["lodging", "restaurants"]),
+			resume: {
+				requirements: withAppliesTo(["restaurants", "lodging"]),
+				items: passed,
+			},
+		});
+
+		expect(result.resume).toEqual({
+			status: "resumed",
+			rerun: ["restaurants"],
+		});
+	});
 
 	it("受需求變更影響的已通過項目，研究員拿到上次的研究與變更的需求", async () => {
 		const passed = await stuckOnRestaurants();
@@ -994,7 +1053,7 @@ describe("接續卡住的規劃", () => {
 					{ id: "quiet", text: "住宿要安靜", appliesTo: ["lodging"] },
 				],
 			},
-			resume: { plannedAt, requirements, items: passed },
+			resume: { requirements, items: passed },
 		});
 
 		const prompt = calls.find(
@@ -1004,22 +1063,25 @@ describe("接續卡住的規劃", () => {
 		expect(prompt).toContain("需求有變更：[quiet] 住宿要安靜");
 	});
 
-	it("上次規劃距今超過 14 天時不沿用任何項目，整份重新規劃，結果標明過期", async () => {
+	it("要沿用的項目中有研究時間距今超過 14 天的，不沿用任何項目，整份重新規劃，結果標明哪個項目過期", async () => {
 		const passed = await stuckOnRestaurants();
 		const { run, calls } = runtime();
 
 		const result = expectStatus(
 			await run({
-				// 上次規劃在 2027-01-20T09:00+08:00，14 天又 1 分鐘後
+				// 上次研究在 2027-01-20T09:00+08:00，14 天又 1 分鐘後
 				now: "2027-02-03T10:01:00+09:00",
-				resume: { plannedAt, requirements, items: passed },
+				resume: { requirements, items: passed },
 			}),
 			"ready",
 		);
 
 		expect(result.resume).toEqual({
 			status: "expired",
-			previousPlannedAt: plannedAt,
+			stale: [
+				{ itemId: "attractions", researchedAt: baseInput.now },
+				{ itemId: "lodging", researchedAt: baseInput.now },
+			],
 		});
 		for (const item of pack.items) {
 			expect(count(calls, "research", item.id)).toBe(1);
@@ -1027,13 +1089,70 @@ describe("接續卡住的規劃", () => {
 		expect(result.stats.items.every((item) => !item.reused)).toBe(true);
 	});
 
-	it("上次規劃距今剛好 14 天時仍沿用", async () => {
+	it("接續後又卡住時，沿用的項目保留原本的研究時間，下次接續依那個時間判斷過期", async () => {
+		const day0 = await stuckOnRestaurants();
+		const day10 = "2027-01-30T09:00:00+08:00";
+		const stillStuck = await stuckOnRestaurants({
+			now: day10,
+			resume: { requirements, items: day0 },
+		});
+		expect(stillStuck).toEqual(day0);
+		const { run, calls } = runtime();
+
+		const result = await run({
+			now: "2027-02-09T09:00:00+08:00",
+			resume: { requirements, items: stillStuck },
+		});
+
+		expect(result.resume).toEqual({
+			status: "expired",
+			stale: [
+				{ itemId: "attractions", researchedAt: baseInput.now },
+				{ itemId: "lodging", researchedAt: baseInput.now },
+			],
+		});
+		expect(count(calls, "research")).toBe(3);
+	});
+
+	it("只有要重跑的項目研究時間過期時，其餘仍沿用", async () => {
+		const passed = await stuckOnRestaurants();
+		const old = passed.map((item) =>
+			item.itemId === "lodging"
+				? { ...item, researchedAt: "2026-12-01T09:00:00+08:00" }
+				: item,
+		);
+		const { run, calls } = runtime({
+			review: { lodging: [checks("lodging", ["quiet"])] },
+			integrate: [
+				integration({ coveredRequirementIds: [...allRequirementIds, "quiet"] }),
+			],
+		});
+
+		const result = await run({
+			requirements: {
+				...requirements,
+				requirements: [
+					...requirements.requirements,
+					{ id: "quiet", text: "住宿要安靜", appliesTo: ["lodging"] },
+				],
+			},
+			resume: { requirements, items: old },
+		});
+
+		expect(result.resume).toEqual({
+			status: "resumed",
+			rerun: ["restaurants", "lodging"],
+		});
+		expect(count(calls, "research", "attractions")).toBe(0);
+	});
+
+	it("要沿用的項目研究時間距今剛好 14 天時仍沿用", async () => {
 		const passed = await stuckOnRestaurants();
 		const { run, calls } = runtime();
 
 		const result = await run({
 			now: "2027-02-03T09:00:00+08:00",
-			resume: { plannedAt, requirements, items: passed },
+			resume: { requirements, items: passed },
 		});
 
 		expect(result.resume).toEqual({
@@ -1048,7 +1167,6 @@ describe("接續卡住的規劃", () => {
 			"上次通過的項目不在套件中",
 			(passed) => ({
 				resume: {
-					plannedAt,
 					requirements,
 					items: passed.map((item) => ({ ...item, itemId: "tickets" })),
 				},
@@ -1059,7 +1177,6 @@ describe("接續卡住的規劃", () => {
 			"上次通過的項目重複",
 			(passed) => ({
 				resume: {
-					plannedAt,
 					requirements,
 					items: [...passed, ...passed.slice(0, 1)],
 				},
@@ -1067,20 +1184,22 @@ describe("接續卡住的規劃", () => {
 			"resume.items.2.itemId",
 		],
 		[
-			"上次規劃時間晚於現在時間",
+			"上次通過的項目研究時間晚於現在時間",
 			(passed) => ({
 				resume: {
-					plannedAt: "2027-01-20T09:00:01+08:00",
 					requirements,
-					items: passed,
+					items: passed.map((item) => ({
+						...item,
+						researchedAt: "2027-01-20T09:00:01+08:00",
+					})),
 				},
 			}),
-			"resume.plannedAt",
+			"resume.items.0.researchedAt",
 		],
 		[
 			"同時要求修正假設",
 			(passed) => ({
-				resume: { plannedAt, requirements, items: passed },
+				resume: { requirements, items: passed },
 				revise: {
 					previous: { items: passed, assumptions: [] },
 					corrections: [{ assumptionId: "x", correction: "y" }],

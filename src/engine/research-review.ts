@@ -54,6 +54,8 @@ export interface PassedItem {
 	itemId: string;
 	status: "passed";
 	rounds: number;
+	/** 通過審核那次規劃的 now；沿用上次結果時保留原值，接續時用來判斷是否過期。 */
+	researchedAt: string;
 	research: ResearchResult;
 	verdict: ReviewVerdict;
 	/** id 為 `${itemId}-a${n}`，n 從 1 起：先是審核假設，再接查不到的資訊。 */
@@ -164,11 +166,7 @@ export class ResearchSession {
 	}
 
 	allItems(): ResearchTarget[] {
-		return this.input.pack.items.map((item) => ({
-			item,
-			problems: [],
-			prior: null,
-		}));
+		return this.input.pack.items.map(freshTarget);
 	}
 
 	summarize(items: ItemOutcome[]): ResearchOutcome {
@@ -283,6 +281,7 @@ export class ResearchSession {
 							itemId: item.id,
 							status: "passed",
 							rounds: round,
+							researchedAt: input.now,
 							research,
 							verdict,
 							assumptions: reviewAssumptions(item.id, verdict),
@@ -363,6 +362,11 @@ export interface ResearchTarget {
 	item: ResearchItem;
 	problems: string[];
 	prior: ResearchResult | null;
+}
+
+/** 沒有上次研究可參考、從頭研究的項目。 */
+export function freshTarget(item: ResearchItem): ResearchTarget {
+	return { item, problems: [], prior: null };
 }
 
 function assertEveryItemHasRequirements(input: ResearchReviewInput): void {

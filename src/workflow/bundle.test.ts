@@ -338,17 +338,16 @@ describe("以 Workflow 執行打包產物", () => {
 		const first = fakeAgent(["restaurants"]);
 		const stuck = (await runWorkflow(first.agent, validArgs)) as {
 			status: string;
-			plannedAt: string;
-			items: { status: string }[];
+			items: { status: string; researchedAt: string }[];
 		};
 		expect(stuck.status).toBe("needs-owner-input");
+		expect(stuck.items[0]?.researchedAt).toBe(validArgs.now);
 		const { agent, calls } = fakeAgent();
 
 		const result = await runWorkflow(agent, {
 			...validArgs,
 			now: "2027-03-21T09:00:00+08:00",
 			resume: {
-				plannedAt: stuck.plannedAt,
 				requirements,
 				items: stuck.items.filter((item) => item.status === "passed"),
 			},
@@ -356,7 +355,6 @@ describe("以 Workflow 執行打包產物", () => {
 
 		expect(result).toMatchObject({
 			status: "ready",
-			plannedAt: "2027-03-21T09:00:00+08:00",
 			resume: { status: "resumed", rerun: ["restaurants"] },
 			stats: {
 				agents: 3,
@@ -373,7 +371,7 @@ describe("以 Workflow 執行打包產物", () => {
 		]);
 	});
 
-	it("接續時上次規劃已超過 14 天，整份重新規劃", async () => {
+	it("接續時沿用的項目研究時間已超過 14 天，整份重新規劃", async () => {
 		const first = fakeAgent(["restaurants"]);
 		const stuck = (await runWorkflow(first.agent, validArgs)) as {
 			items: { status: string }[];
@@ -384,7 +382,6 @@ describe("以 Workflow 執行打包產物", () => {
 			...validArgs,
 			now: "2027-04-04T09:00:00+08:00",
 			resume: {
-				plannedAt: validArgs.now,
 				requirements,
 				items: stuck.items.filter((item) => item.status === "passed"),
 			},
@@ -392,7 +389,10 @@ describe("以 Workflow 執行打包產物", () => {
 
 		expect(result).toMatchObject({
 			status: "ready",
-			resume: { status: "expired", previousPlannedAt: validArgs.now },
+			resume: {
+				status: "expired",
+				stale: [{ itemId: "sights", researchedAt: validArgs.now }],
+			},
 		});
 		expect(calls).toHaveLength(5);
 	});
@@ -476,6 +476,7 @@ describe("以 Workflow 執行打包產物", () => {
 								itemId: "sights",
 								status: "passed",
 								rounds: 1,
+								researchedAt: validArgs.now,
 								research: research("sights"),
 								verdict: { pass: true },
 								assumptions: [],
@@ -505,7 +506,6 @@ describe("以 Workflow 執行打包產物", () => {
 			{
 				...validArgs,
 				resume: {
-					plannedAt: validArgs.now,
 					requirements: { ...requirements, requirements: [] },
 					items: [],
 				},
@@ -513,25 +513,51 @@ describe("以 Workflow 執行打包產物", () => {
 			"args.resume.requirements.requirements",
 		],
 		[
-			"接續的上次規劃時間沒有時區",
-			{
-				...validArgs,
-				resume: { plannedAt: "2027-03-19T09:00:00", requirements, items: [] },
-			},
-			"args.resume.plannedAt",
-		],
-		[
-			"接續的上次項目不合格",
+			"接續的上次項目研究時間沒有時區",
 			{
 				...validArgs,
 				resume: {
-					plannedAt: validArgs.now,
 					requirements,
 					items: [
 						{
 							itemId: "sights",
 							status: "passed",
 							rounds: 1,
+							researchedAt: "2027-03-19T09:00:00",
+							research: research("sights"),
+							verdict: verdict("sights", true),
+							assumptions: [],
+							suggestions: [],
+						},
+					],
+				},
+			},
+			"args.resume.items.0.researchedAt",
+		],
+		[
+			"同時接續規劃與修正假設",
+			{
+				...validArgs,
+				resume: { requirements, items: [] },
+				revise: {
+					previous: { items: [], assumptions: [] },
+					corrections: [],
+				},
+			},
+			"args.resume：resume 不能與 revise 同時使用",
+		],
+		[
+			"接續的上次項目不合格",
+			{
+				...validArgs,
+				resume: {
+					requirements,
+					items: [
+						{
+							itemId: "sights",
+							status: "passed",
+							rounds: 1,
+							researchedAt: validArgs.now,
 							research: research("sights"),
 							verdict: { pass: true },
 							assumptions: [],
@@ -547,13 +573,13 @@ describe("以 Workflow 執行打包產物", () => {
 			{
 				...validArgs,
 				resume: {
-					plannedAt: validArgs.now,
 					requirements,
 					items: [
 						{
 							itemId: "tickets",
 							status: "passed",
 							rounds: 1,
+							researchedAt: validArgs.now,
 							research: research("tickets"),
 							verdict: verdict("sights", true),
 							assumptions: [],

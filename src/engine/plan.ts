@@ -48,15 +48,15 @@ export interface UnresolvedProblem {
 	problem: string;
 }
 
-/**
- * agent 數只在 stats；每一種結果都附上由引擎計數的統計。
- * plannedAt 是這次的 now，下次接續時用來判斷是否過期；只有接續時才有 resume。
- */
+/** agent 數只在 stats；每一種結果都附上由引擎計數的統計。只有接續時才有 resume。 */
 export type PlanResult = PlanOutcome & {
 	stats: PlanStats;
-	plannedAt: string;
 	resume?: ResumeReport;
 };
+
+/** 接續要的是 ready 以外的結果，修正假設要的是 ready 結果，兩者不會同時成立。 */
+export const resumeWithRevisionMessage =
+	"resume 不能與 revise 同時使用：先接續卡住的規劃，拿到 ready 結果後再修正假設";
 
 type PlanOutcome =
 	| {
@@ -83,9 +83,8 @@ export async function runPlan(
 	input: PlanInput,
 ): Promise<PlanResult> {
 	const limits = resolvePlanLimits(input.limits);
-	if (input.resume) {
-		assertValidResume(input.pack, input.now, input.resume, !!input.revise);
-	}
+	if (input.resume && input.revise) throw new Error(resumeWithRevisionMessage);
+	if (input.resume) assertValidResume(input.pack, input.now, input.resume);
 	if (input.revise) assertValidRevision(input.pack, input.revise);
 	const revision =
 		input.revise && planRevision(input.pack, input.requirements, input.revise);
@@ -96,7 +95,7 @@ export async function runPlan(
 	const resumed =
 		input.resume &&
 		planResume(input.pack, input.requirements, input.resume, input.now);
-	const partial = revision ?? resumed;
+	const rerunPlan = revision ?? resumed?.plan;
 	const session = new ResearchSession(runtime, correctedInput, limits);
 	const withStats = (
 		outcome: PlanOutcome,
@@ -104,13 +103,12 @@ export async function runPlan(
 	): PlanResult => ({
 		...outcome,
 		stats: session.ledger.stats(outcome.items, itinerary),
-		plannedAt: input.now,
 		...(resumed && { resume: resumed.report }),
 	});
 	const researched = session.summarize(await researchAll());
 	async function researchAll() {
-		if (!partial) return session.research(session.allItems());
-		const merged = partial.merge(await session.research(partial.targets));
+		if (!rerunPlan) return session.research(session.allItems());
+		const merged = rerunPlan.merge(await session.research(rerunPlan.targets));
 		session.ledger.markReused(merged.reused);
 		return merged.items;
 	}
