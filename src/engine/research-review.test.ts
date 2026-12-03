@@ -123,8 +123,12 @@ const researchSchema = JSON.stringify(toWorkflowSchema("research"));
 const verdictSchema = JSON.stringify(toWorkflowSchema("verdict"));
 
 function fakeAgent(script: Script) {
-	const calls: { role: Exclude<RoleName, "integrate">; itemId: string }[] = [];
-	const agent = async (_prompt: string, options: AgentOptions) => {
+	const calls: {
+		role: Exclude<RoleName, "integrate">;
+		itemId: string;
+		prompt: string;
+	}[] = [];
+	const agent = async (prompt: string, options: AgentOptions) => {
 		const schema = JSON.stringify(options.schema);
 		const role =
 			schema === researchSchema
@@ -140,7 +144,7 @@ function fakeAgent(script: Script) {
 		const nth = calls.filter(
 			(call) => call.role === role && call.itemId === itemId,
 		).length;
-		calls.push({ role, itemId });
+		calls.push({ role, itemId, prompt });
 		const replies =
 			script[role]?.[itemId] ??
 			(role === "research" ? [research] : [passing(itemId)]);
@@ -183,8 +187,12 @@ describe("研究與審核迴圈", () => {
 		expect(result.agentsUsed).toBe(4);
 		for (const { id } of pack.items) {
 			expect(item(result, id)).toMatchObject({ status: "passed", rounds: 1 });
-			expect(calls).toContainEqual({ role: "research", itemId: id });
-			expect(calls).toContainEqual({ role: "review", itemId: id });
+			expect(calls).toContainEqual(
+				expect.objectContaining({ role: "research", itemId: id }),
+			);
+			expect(calls).toContainEqual(
+				expect.objectContaining({ role: "review", itemId: id }),
+			);
 		}
 	});
 
@@ -423,6 +431,30 @@ describe("研究與審核迴圈", () => {
 				rounds: 2,
 				stopReason: "max-rounds",
 			});
+		});
+	});
+
+	describe("需求的達成要靠官方沒公布的資訊", () => {
+		it("審核員提示詞要求依需求的退路判斷、沒退路時依同類設施推論，推論錯了會推翻安排的仍問擁有者", async () => {
+			const { run, calls } = runtime();
+
+			await run();
+
+			const prompt = calls.find((call) => call.role === "review")?.prompt;
+			expect(prompt).toContain("需求本身寫了退路");
+			expect(prompt).toContain("依同類設施的常見情況推論安排");
+			expect(prompt).toContain("推論錯了會推翻安排");
+			expect(prompt).toContain("逐段查出官方本來沒公布的細節");
+		});
+
+		it("研究員提示詞要求照需求的退路安排，不為查不到的細節放棄排程", async () => {
+			const { run, calls } = runtime();
+
+			await run();
+
+			const prompt = calls.find((call) => call.role === "research")?.prompt;
+			expect(prompt).toContain("寫明試過哪些來源");
+			expect(prompt).toContain("放棄排程");
 		});
 	});
 
