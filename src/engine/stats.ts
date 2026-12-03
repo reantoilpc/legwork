@@ -20,10 +20,10 @@ export interface ItemStats {
 	issues: IssueCounts | null;
 }
 
-/** unmetRequirements 是審核員標為未達成的需求條數；blocking 是會退回重查的修正意見。 */
+/** 欄位名稱對應審核結果；unmetRequirements 是審核員標為未達成的需求條數。 */
 export type IssueCounts = Record<
 	| "unmetRequirements"
-	| "blocking"
+	| "fixes"
 	| "ownerQuestions"
 	| "unobtainable"
 	| "suggestions"
@@ -117,7 +117,7 @@ function countIssues(verdict: ReviewVerdict | null): IssueCounts | null {
 	if (!verdict) return null;
 	return {
 		unmetRequirements: verdict.checks.filter((check) => !check.met).length,
-		blocking: verdict.fixes.length,
+		fixes: verdict.fixes.length,
 		ownerQuestions: verdict.questionsForOwner.length,
 		unobtainable: verdict.unobtainable.length,
 		suggestions: verdict.suggestions.length,

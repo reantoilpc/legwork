@@ -1,4 +1,4 @@
-import type { Assumption } from "../contracts/assumption.js";
+import type { Assumption, ReviewAssumption } from "../contracts/assumption.js";
 import {
 	toWorkflowSchema,
 	type ValidationResult,
@@ -47,14 +47,8 @@ export interface ResearchReviewInput {
 
 type ResearchItem = PackDefinition["items"][number];
 
-/** 審核員提出的假設；id 為 `${itemId}-a${n}`，n 從 1 起，依審核結果中的順序。 */
-export type ReviewAssumption = Assumption;
-
 /** 審核員的補充建議；id 為 `${itemId}-s${n}`，n 從 1 起，會成為行前待辦的 id。 */
-export interface ReviewSuggestion {
-	id: string;
-	text: string;
-}
+export type ReviewSuggestion = Assumption;
 
 export interface PassedItem {
 	itemId: string;
@@ -62,6 +56,7 @@ export interface PassedItem {
 	rounds: number;
 	research: ResearchResult;
 	verdict: ReviewVerdict;
+	/** id 為 `${itemId}-a${n}`，n 從 1 起：先是審核假設，再接查不到的資訊。 */
 	assumptions: ReviewAssumption[];
 	suggestions: ReviewSuggestion[];
 }
@@ -417,13 +412,16 @@ function reviewAssumptions(
 	itemId: string,
 	verdict: ReviewVerdict,
 ): ReviewAssumption[] {
-	const unobtainable = verdict.unobtainable.map(
-		({ text, triedSources }) =>
-			`查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`,
-	);
-	return [...verdict.assumptions, ...unobtainable].map((text, index) => ({
+	const notes = [
+		...verdict.assumptions.map((text) => ({ text, unobtainable: false })),
+		...verdict.unobtainable.map(({ text, triedSources }) => ({
+			text: `查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`,
+			unobtainable: true,
+		})),
+	];
+	return notes.map((note, index) => ({
 		id: `${itemId}-a${index + 1}`,
-		text,
+		...note,
 	}));
 }
 

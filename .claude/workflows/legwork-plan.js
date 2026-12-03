@@ -6354,7 +6354,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 
   // src/contracts/assumption.ts
   var Assumption = strictObject({ id: Id, text: NonEmptyText });
-  var PlanAssumption = Assumption.extend({
+  var ReviewAssumption = Assumption.extend({
+    unobtainable: boolean2()
+  });
+  var PlanAssumption = ReviewAssumption.extend({
     /** 擁有者修正這條假設時要重跑的研究項目，依 pack 項目順序。 */
     affects: array(Id)
   });
@@ -6927,7 +6930,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     if (!verdict) return null;
     return {
       unmetRequirements: verdict.checks.filter((check) => !check.met).length,
-      blocking: verdict.fixes.length,
+      fixes: verdict.fixes.length,
       ownerQuestions: verdict.questionsForOwner.length,
       unobtainable: verdict.unobtainable.length,
       suggestions: verdict.suggestions.length,
@@ -7168,12 +7171,16 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return typeof raw === "object" && raw !== null && "pass" in raw && raw.pass === true;
   }
   function reviewAssumptions(itemId, verdict) {
-    const unobtainable = verdict.unobtainable.map(
-      ({ text, triedSources }) => `查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`
-    );
-    return [...verdict.assumptions, ...unobtainable].map((text, index) => ({
+    const notes = [
+      ...verdict.assumptions.map((text) => ({ text, unobtainable: false })),
+      ...verdict.unobtainable.map(({ text, triedSources }) => ({
+        text: `查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`,
+        unobtainable: true
+      }))
+    ];
+    return notes.map((note, index) => ({
       id: `${itemId}-a${index + 1}`,
-      text
+      ...note
     }));
   }
   function reviewProblems(verdict, unmet) {
@@ -7399,9 +7406,10 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       if (review.unresolved.length === 0) {
         runtime.log(`第 ${pass} 次統整完成`);
         integration.succeeded = true;
-        const itinerary = withSuggestionTodos(
-          correctedInput,
+        const itinerary = completeItinerary(
+          correctedInput.pack,
           items,
+          review.unattributed,
           lastIntegration.itinerary
         );
         return withStats(
@@ -7481,12 +7489,19 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
       const owners = requirement.appliesTo.includes("*") ? result.gaps.filter((gap) => gap.requirementId === requirement.id).map((gap) => gap.itemId) : requirement.appliesTo;
       for (const itemId of owners) retry(itemId, uncoveredProblem(requirement));
     }
-    return { unresolved, assumptions: attribution.assumptions, retries };
+    return {
+      unresolved,
+      assumptions: attribution.assumptions,
+      unattributed: attribution.unattributed,
+      retries
+    };
   }
   function attributeAssumptions(input, items, result) {
     const reviewed = new Map(
       items.flatMap(
-        ({ itemId, assumptions }) => assumptions.map(({ id }) => [id, itemId])
+        ({ itemId, assumptions }) => assumptions.map(
+          ({ id, unobtainable }) => [id, { itemId, unobtainable }]
+        )
       )
     );
     const merged = result.itinerary.assumptions ?? [];
@@ -7515,15 +7530,23 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         );
       }
       for (const reviewId of from) attributed.add(reviewId);
-      const sourceItems = new Set(from.map((reviewId) => reviewed.get(reviewId)));
+      const sources = from.flatMap((reviewId) => reviewed.get(reviewId) ?? []);
+      const sourceItems = new Set(sources.map((source) => source.itemId));
       return {
         id,
         text,
+        // 合併後文字可能被改寫，查不到與否看來源，不看文字
+        unobtainable: sources.some((source) => source.unobtainable),
         affects: input.pack.items.map((item) => item.id).filter((itemId) => sourceItems.has(itemId))
       };
     });
     const unattributed = items.flatMap(
-      ({ itemId, assumptions }) => assumptions.filter(({ id }) => !attributed.has(id)).map(({ id, text }) => ({ id, text, affects: [itemId] }))
+      ({ itemId, assumptions }) => assumptions.filter(({ id }) => !attributed.has(id)).map(
+        (assumption) => ({
+          ...assumption,
+          affects: [itemId]
+        })
+      )
     );
     for (const { id } of unattributed) {
       if (mergedIds.has(id)) {
@@ -7532,30 +7555,43 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
         );
       }
     }
-    return { assumptions: [...fromMerged, ...unattributed], problems };
+    return {
+      assumptions: [...fromMerged, ...unattributed],
+      unattributed,
+      problems
+    };
+  }
+  function suggestionIds(items) {
+    return items.flatMap(({ suggestions }) => suggestions.map(({ id }) => id));
   }
   function suggestionIdClashes(items, itinerary) {
-    const reserved = new Set(
-      items.flatMap(({ suggestions }) => suggestions.map(({ id }) => id))
-    );
+    const reserved = new Set(suggestionIds(items));
     return itinerary.todos.filter((todo) => reserved.has(todo.id)).map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
   }
-  function withSuggestionTodos(input, items, itinerary) {
-    const todos = items.flatMap(({ itemId, suggestions }) => {
-      const title = input.pack.items.find((item) => item.id === itemId)?.title ?? itemId;
-      return suggestions.map(({ id, text }) => ({
+  function completeItinerary(pack, items, unattributed, itinerary) {
+    const titles = new Map(pack.items.map((item) => [item.id, item.title]));
+    const todos = items.flatMap(
+      ({ itemId, suggestions }) => suggestions.map(({ id, text }) => ({
         id,
         title: text,
-        detail: `審核員對「${title}」的補充建議，出發前確認`,
+        detail: `審核員對「${titles.get(itemId) ?? itemId}」的補充建議，出發前確認`,
         links: [],
         provenance: {
           status: "unconfirmed",
           sources: [],
           note: "審核員的補充建議，尚未查證"
         }
-      }));
-    });
-    return { ...itinerary, todos: [...itinerary.todos, ...todos] };
+      }))
+    );
+    const assumptions = [
+      ...itinerary.assumptions ?? [],
+      ...unattributed.map(({ id, text }) => ({ id, text }))
+    ];
+    return {
+      ...itinerary,
+      todos: [...itinerary.todos, ...todos],
+      ...assumptions.length > 0 && { assumptions }
+    };
   }
   function uncoveredProblem(requirement) {
     return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
@@ -7571,9 +7607,7 @@ ${issues.map((i) => `- ${i.path}：${i.message}`).join("\n")}`
   function integrationPrompt(input, items, unresolved) {
     const requirementLines2 = input.requirements.requirements.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`).join("\n");
     const research = items.map(({ itemId, research: research2 }) => ({ itemId, research: research2 }));
-    const suggestionIds = items.flatMap(
-      ({ suggestions }) => suggestions.map(({ id }) => id)
-    );
+    const reservedTodoIds = suggestionIds(items);
     const assumptionLines = items.flatMap(({ assumptions }) => assumptions).map(({ id, text }) => `- [${id}] ${text}`).join("\n");
     return [
       "你是審核員二號，把各研究項目通過審核的研究結果統整成一份行程。",
@@ -7591,7 +7625,7 @@ ${assumptionLines}`,
         "同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
         "依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。"
       ].join("\n") : "",
-      suggestionIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${suggestionIds.join("、")}` : "",
+      reservedTodoIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}` : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
@@ -7634,8 +7668,8 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
           rounds: number2().int().positive(),
           research: unknown(),
           verdict: unknown(),
-          assumptions: array(Assumption),
-          suggestions: array(strictObject({ id: Id, text: NonEmptyText }))
+          assumptions: array(ReviewAssumption),
+          suggestions: array(Assumption)
         })
       ),
       assumptions: array(PlanAssumption)

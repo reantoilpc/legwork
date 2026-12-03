@@ -129,9 +129,10 @@ export async function runPlan(
 		if (review.unresolved.length === 0) {
 			runtime.log(`第 ${pass} 次統整完成`);
 			integration.succeeded = true;
-			const itinerary = withSuggestionTodos(
-				correctedInput,
+			const itinerary = completeItinerary(
+				correctedInput.pack,
 				items,
+				review.unattributed,
 				lastIntegration.itinerary,
 			);
 			return withStats(
@@ -186,6 +187,7 @@ function resolvePlanLimits(given: Partial<PlanLimits> = {}): PlanLimits {
 interface IntegrationReview {
 	unresolved: UnresolvedProblem[];
 	assumptions: PlanAssumption[];
+	unattributed: PlanAssumption[];
 	/** 可退回的項目與各自要修正的問題。 */
 	retries: Map<string, string[]>;
 }
@@ -234,7 +236,12 @@ function reviewIntegration(
 			: requirement.appliesTo;
 		for (const itemId of owners) retry(itemId, uncoveredProblem(requirement));
 	}
-	return { unresolved, assumptions: attribution.assumptions, retries };
+	return {
+		unresolved,
+		assumptions: attribution.assumptions,
+		unattributed: attribution.unattributed,
+		retries,
+	};
 }
 
 /**
@@ -245,10 +252,12 @@ function attributeAssumptions(
 	input: PlanInput,
 	items: PassedItem[],
 	result: IntegrationResult,
-): { assumptions: PlanAssumption[]; problems: string[] } {
+): AssumptionAttribution {
 	const reviewed = new Map(
 		items.flatMap(({ itemId, assumptions }) =>
-			assumptions.map(({ id }) => [id, itemId] as const),
+			assumptions.map(
+				({ id, unobtainable }) => [id, { itemId, unobtainable }] as const,
+			),
 		),
 	);
 	const merged = result.itinerary.assumptions ?? [];
@@ -281,10 +290,13 @@ function attributeAssumptions(
 			);
 		}
 		for (const reviewId of from) attributed.add(reviewId);
-		const sourceItems = new Set(from.map((reviewId) => reviewed.get(reviewId)));
+		const sources = from.flatMap((reviewId) => reviewed.get(reviewId) ?? []);
+		const sourceItems = new Set(sources.map((source) => source.itemId));
 		return {
 			id,
 			text,
+			// 合併後文字可能被改寫，查不到與否看來源，不看文字
+			unobtainable: sources.some((source) => source.unobtainable),
 			affects: input.pack.items
 				.map((item) => item.id)
 				.filter((itemId) => sourceItems.has(itemId)),
@@ -293,7 +305,12 @@ function attributeAssumptions(
 	const unattributed = items.flatMap(({ itemId, assumptions }) =>
 		assumptions
 			.filter(({ id }) => !attributed.has(id))
-			.map(({ id, text }): PlanAssumption => ({ id, text, affects: [itemId] })),
+			.map(
+				(assumption): PlanAssumption => ({
+					...assumption,
+					affects: [itemId],
+				}),
+			),
 	);
 	for (const { id } of unattributed) {
 		if (mergedIds.has(id)) {
@@ -302,7 +319,22 @@ function attributeAssumptions(
 			);
 		}
 	}
-	return { assumptions: [...fromMerged, ...unattributed], problems };
+	return {
+		assumptions: [...fromMerged, ...unattributed],
+		unattributed,
+		problems,
+	};
+}
+
+interface AssumptionAttribution {
+	assumptions: PlanAssumption[];
+	/** 統整員沒合併的審核假設，要由程式補進行程資料。 */
+	unattributed: PlanAssumption[];
+	problems: string[];
+}
+
+function suggestionIds(items: PassedItem[]): string[] {
+	return items.flatMap(({ suggestions }) => suggestions.map(({ id }) => id));
 }
 
 /** 補充建議會以自己的編號加進行前待辦，統整員的待辦不能先用掉這些 id。 */
@@ -310,36 +342,45 @@ function suggestionIdClashes(
 	items: PassedItem[],
 	itinerary: Itinerary,
 ): string[] {
-	const reserved = new Set(
-		items.flatMap(({ suggestions }) => suggestions.map(({ id }) => id)),
-	);
+	const reserved = new Set(suggestionIds(items));
 	return itinerary.todos
 		.filter((todo) => reserved.has(todo.id))
 		.map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
 }
 
-/** 補充建議由程式加進行前待辦，不靠統整員轉寫，一條都不會漏。 */
-function withSuggestionTodos(
-	input: PlanInput,
+/**
+ * 查不到的資訊與補充建議要一條不漏地出現在行程資料，不靠統整員轉寫：
+ * 沒被合併的審核假設補進 assumptions，補充建議加進行前待辦。
+ */
+function completeItinerary(
+	pack: PlanInput["pack"],
 	items: PassedItem[],
+	unattributed: PlanAssumption[],
 	itinerary: Itinerary,
 ): Itinerary {
-	const todos = items.flatMap(({ itemId, suggestions }) => {
-		const title =
-			input.pack.items.find((item) => item.id === itemId)?.title ?? itemId;
-		return suggestions.map(({ id, text }): Itinerary["todos"][number] => ({
+	const titles = new Map(pack.items.map((item) => [item.id, item.title]));
+	const todos = items.flatMap(({ itemId, suggestions }) =>
+		suggestions.map(({ id, text }): Itinerary["todos"][number] => ({
 			id,
 			title: text,
-			detail: `審核員對「${title}」的補充建議，出發前確認`,
+			detail: `審核員對「${titles.get(itemId) ?? itemId}」的補充建議，出發前確認`,
 			links: [],
 			provenance: {
 				status: "unconfirmed",
 				sources: [],
 				note: "審核員的補充建議，尚未查證",
 			},
-		}));
-	});
-	return { ...itinerary, todos: [...itinerary.todos, ...todos] };
+		})),
+	);
+	const assumptions = [
+		...(itinerary.assumptions ?? []),
+		...unattributed.map(({ id, text }) => ({ id, text })),
+	];
+	return {
+		...itinerary,
+		todos: [...itinerary.todos, ...todos],
+		...(assumptions.length > 0 && { assumptions }),
+	};
 }
 
 function uncoveredProblem(requirement: Requirement): string {
@@ -368,9 +409,7 @@ function integrationPrompt(
 		.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`)
 		.join("\n");
 	const research = items.map(({ itemId, research }) => ({ itemId, research }));
-	const suggestionIds = items.flatMap(({ suggestions }) =>
-		suggestions.map(({ id }) => id),
-	);
+	const reservedTodoIds = suggestionIds(items);
 	const assumptionLines = items
 		.flatMap(({ assumptions }) => assumptions)
 		.map(({ id, text }) => `- [${id}] ${text}`)
@@ -389,8 +428,8 @@ function integrationPrompt(
 					"依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。",
 				].join("\n")
 			: "",
-		suggestionIds.length > 0
-			? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${suggestionIds.join("、")}`
+		reservedTodoIds.length > 0
+			? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}`
 			: "",
 		unresolved.length > 0
 			? `上次統整未解決的問題：\n${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}`

@@ -98,7 +98,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 	- `itinerary.json`：結果的 `itinerary`。
 	- `plan-result.json`：Workflow 回傳的完整結果，之後修正假設時要用。
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
-4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；開頭是「查不到：」的是官方沒公告的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
+4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；`unobtainable` 為 `true` 的是官方沒公告、查不到的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
 
 ### 其他 `status`
 
