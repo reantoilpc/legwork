@@ -407,18 +407,15 @@ describe("假設", () => {
 		expect(prompt).toContain("[attractions-a1] 當天不下雨");
 	});
 
-	it("統整員提示詞要求：需求只差官方沒公布的資訊、行程已照退路或待確認假設安排時算涵蓋，違反需求仍寫進 gaps（#78）", async () => {
+	it("統整員提示詞要求：需求只差官方沒公布的資訊時，依 provenance 的 unconfirmed 與 note 標待確認，不自己新增沒有來源的行程假設（#78）", async () => {
 		const { run, calls } = runtime();
 
 		await run();
 
 		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
-		expect(prompt).toContain("官方沒公布");
-		expect(prompt).toContain("退路");
-		expect(prompt).toContain("coveredRequirementIds");
-		expect(prompt).toContain("unconfirmed");
-		expect(prompt).toContain("不寫進 gaps");
-		expect(prompt).toContain("明確違反需求");
+		expect(prompt).toContain("需求只差官方沒公布的資訊");
+		expect(prompt).toContain("不要自己新增沒有來源的 itinerary.assumptions");
+		expect(prompt).toContain("行程明確違反需求時，仍要寫進 gaps");
 	});
 
 	it("沒有任何假設時，規劃結果的假設為空", async () => {
@@ -739,7 +736,7 @@ describe("擁有者修正假設", () => {
 	it("更正一條查不到的資訊時，和一般假設一樣只重跑提出它的項目", async () => {
 		const parkHours = {
 			id: "attractions-a2",
-			text: "查不到：公園開放時間（試過：官網）；依一般規則推論，出發前再確認",
+			text: "查不到：公園開放時間（試過：官網）；先依需求的退路或同類設施的常見情況安排，出發前再確認",
 			unobtainable: true,
 		};
 		const [attractions, ...rest] = previous.items as [
@@ -1659,7 +1656,7 @@ describe("審核問題分級", () => {
 		const result = expectStatus(await run(), "ready");
 
 		const unobtainableText =
-			"查不到：隅田公園的開放時間（試過：墨田區官網、東京都公園協會）；依一般規則推論，出發前再確認";
+			"查不到：隅田公園的開放時間（試過：墨田區官網、東京都公園協會）；先依需求的退路或同類設施的常見情況安排，出發前再確認";
 		expect(count(calls, "research", "attractions")).toBe(1);
 		expect(result.assumptions).toEqual([
 			{

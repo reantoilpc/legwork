@@ -459,7 +459,7 @@ function reviewAssumptions(
 	const notes = [
 		...verdict.assumptions.map((text) => ({ text, unobtainable: false })),
 		...verdict.unobtainable.map(({ text, triedSources }) => ({
-			text: `查不到：${text}（試過：${triedSources.join("、")}）；依一般規則推論，出發前再確認`,
+			text: `查不到：${text}（試過：${triedSources.join("、")}）；先依需求的退路或同類設施的常見情況安排，出發前再確認`,
 			unobtainable: true,
 		})),
 	];
@@ -519,7 +519,7 @@ function researchPrompt(
 			? `上一輪要修正的問題：\n${problems.map((p) => `- ${p}`).join("\n")}`
 			: "",
 		"每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
-		"需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源、標為 inferred，並照需求寫的退路安排；不要為了查不到的細節放棄排程。",
+		"需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源，並照需求寫的退路安排；不要為了查不到的細節放棄排程。",
 	]
 		.filter(Boolean)
 		.join("\n\n");
@@ -544,7 +544,7 @@ function reviewPrompt(
 			"- suggestions（補充建議）：不影響行程可行性、補上會更好的細節，例如補設施價格、補票價級距；會轉成行前待辦。",
 			"需求的達成要靠官方沒公布的資訊時（例如園內每段坡道官方沒有逐段公布）：",
 			"- 需求本身寫了退路（例如「查不到無階梯路線的路段改搭計程車」），行程照退路安排可行：該需求 check 判 met: true，evidence 寫明依退路；查不到的部分寫進 unobtainable 並列出試過的來源。",
-			"- 需求沒寫退路：依一般規則推論安排，待確認的部分寫進 unobtainable，check 判 met: true 並在 evidence 註明待確認；不寫進 fixes，也不要求再重查。",
+			"- 需求沒寫退路：依同類設施的常見情況推論安排，待確認的部分寫進 unobtainable，check 判 met: true 並在 evidence 註明待確認；不寫進 fixes，也不要求再重查。推論錯了會推翻安排、而且只有擁有者能決定的，仍寫進 questionsForOwner。",
 			"- 例外：有資料顯示行程明確違反需求（例如官方資料顯示有階梯且沒有替代路線、排到公休日），仍判 met: false 並寫進 fixes。",
 			"- 要求研究員逐段查出官方本來沒公布的細節，不屬於 fixes。",
 			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
