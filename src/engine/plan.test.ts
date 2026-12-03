@@ -1846,9 +1846,9 @@ describe("規劃統計", () => {
 	it("項目卡住時，沒通過的每一輪都算無效花費，沒有行程所以不計資訊狀態", async () => {
 		const { run, calls } = runtime({
 			review: {
+				// 需求都已達成、只剩阻擋問題時不判斷進展，會跑滿輪數
 				restaurants: [
-					{ ...failing("restaurants"), fixes: ["補上地址", "補上電話"] },
-					failing("restaurants"),
+					{ ...failing("restaurants"), checks: passing("restaurants").checks },
 				],
 			},
 		});
@@ -1867,7 +1867,7 @@ describe("規劃統計", () => {
 					passedFirstRound: false,
 					agents: 6,
 					wastedAgents: 6,
-					issues: failingIssues("restaurants"),
+					issues: { ...noIssues, fixes: 1, questionsForOwner: 1 },
 					stopReason: "max-rounds",
 				}),
 				itemStats("lodging"),

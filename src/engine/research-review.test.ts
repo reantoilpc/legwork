@@ -91,10 +91,14 @@ function failing(
 	};
 }
 
-/** 每輪阻擋問題少一條，不會被當成沒有進展而提早停；最後一輪只剩「補上營業時間的來源」。 */
+/**
+ * 需求都已達成、只剩阻擋問題，程式無法判斷進展而照常重查到輪數上限；
+ * 每輪阻擋問題少一條，最後一輪只剩「補上營業時間的來源」。
+ */
 function improving(itemId: string, rounds: number): ReviewVerdict[] {
 	return Array.from({ length: rounds }, (_, index) =>
 		failing(itemId, {
+			checks: passing(itemId).checks,
 			fixes: [
 				...Array.from(
 					{ length: rounds - index - 1 },
@@ -278,7 +282,7 @@ describe("研究與審核迴圈", () => {
 				(call) => call.itemId === "restaurants" && call.role === "research",
 			).length;
 
-		it("連續兩輪合格審核結果之間沒有需求變成達成、阻擋問題也沒變少時，停止重查並標明沒有進展", async () => {
+		it("連續兩輪合格審核結果之間，上一輪沒達成的需求一條都沒變成達成時，停止重查並標明沒有進展", async () => {
 			const { run, calls } = runtime({
 				review: { restaurants: [failing("restaurants")] },
 			});
@@ -314,14 +318,14 @@ describe("研究與審核迴圈", () => {
 				],
 			],
 			[
-				"阻擋問題變少",
+				"上一輪需求都已達成、只剩阻擋問題（無從比較進展）",
 				[
-					failing("restaurants", { fixes: ["補上營業時間的來源", "補上地址"] }),
-					failing("restaurants"),
+					failing("restaurants", { checks: passing("restaurants").checks }),
+					failing("restaurants", { checks: passing("restaurants").checks }),
 				],
 			],
 		] satisfies [string, ReviewVerdict[]][])(
-			"%s時算有進展，照常重查到輪數上限",
+			"%s時照常重查到輪數上限",
 			async (_case, rounds) => {
 				const { run, calls } = runtime({
 					review: { restaurants: [...rounds, kidMenuMet] },
@@ -365,6 +369,26 @@ describe("研究與審核迴圈", () => {
 				});
 			},
 		);
+
+		it("阻擋問題變少但沒有需求變成達成時，仍算沒有進展", async () => {
+			const { run, calls } = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", {
+							fixes: ["補上營業時間的來源", "補上地址", "補上公休日"],
+						}),
+						failing("restaurants"),
+					],
+				},
+			});
+
+			const result = await run({ limits: { maxRounds: 3 } });
+
+			expect(researchRounds(calls)).toBe(2);
+			expect(item(result, "restaurants")).toMatchObject({
+				stopReason: "no-progress",
+			});
+		});
 
 		it("最後一輪沒有進展時算輪數用完，不算提早停", async () => {
 			const { run } = runtime({
