@@ -586,6 +586,21 @@ describe("擁有者修正假設", () => {
 		]);
 	});
 
+	it("結果的 requirements 含更正需求，存檔後 resume 才有這次實際用的需求清單", async () => {
+		const { run } = runtime({
+			review: reviewsCorrection,
+			integrate: [coversCorrection],
+		});
+
+		const result = await run({ revise: correctHotelArea });
+
+		expect(result.requirements.requirements.map((r) => r.id)).toEqual([
+			...allRequirementIds,
+			"owner-correction-1",
+		]);
+		expect(result.requirements.budget).toEqual(requirements.budget);
+	});
+
 	it("統計中沿用上次結果的項目標為沿用，這次的 agent 與輪數都是 0", async () => {
 		const { run } = runtime({
 			review: reviewsCorrection,
@@ -931,6 +946,26 @@ describe("接續卡住的規劃", () => {
 			],
 		};
 	}
+
+	it("接續的結果帶的是擁有者回答後的新需求清單，不是卡住時的舊清單", async () => {
+		const passed = await stuckOnRestaurants();
+		const { run } = runtime({
+			review: { restaurants: [checks("restaurants", ["walk-20min"])] },
+			integrate: [
+				integration({
+					coveredRequirementIds: [...allRequirementIds, "walk-20min"],
+				}),
+			],
+		});
+
+		const result = await run({
+			requirements: answered,
+			now: "2027-01-21T09:00:00+08:00",
+			resume: { requirements, items: passed },
+		});
+
+		expect(result.requirements).toEqual(answered);
+	});
 
 	it("卡住的結果帶著已通過項目的完整結果與研究時間，接續時只重跑卡住的項目，其餘沿用再統整", async () => {
 		const passed = await stuckOnRestaurants();
@@ -2076,5 +2111,48 @@ describe("規劃統計", () => {
 			}),
 		);
 		expectBalanced(result, calls);
+	});
+});
+
+describe("結果帶上這次用的需求清單", () => {
+	it("一般 ready 的結果帶著輸入的需求清單", async () => {
+		const { run } = runtime();
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.requirements).toEqual(requirements);
+	});
+
+	it("卡住（needs-owner-input）的結果也帶著需求清單", async () => {
+		const { run } = runtime({
+			review: { restaurants: [failing("restaurants")] },
+		});
+
+		const result = expectStatus(await run(), "needs-owner-input");
+
+		expect(result.requirements).toEqual(requirements);
+	});
+
+	it("needs-owner-decision 的結果也帶著需求清單", async () => {
+		const { run } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "*", problem: "總花費超出預算" }] }),
+			],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.requirements).toEqual(requirements);
+	});
+
+	it("agent-limit-reached 的結果也帶著需求清單", async () => {
+		const { run } = runtime();
+
+		const result = expectStatus(
+			await run({ limits: { maxAgents: 6 } }),
+			"agent-limit-reached",
+		);
+
+		expect(result.requirements).toEqual(requirements);
 	});
 });

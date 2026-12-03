@@ -24,9 +24,10 @@ npm ci
 | `npm run format`         | 以 Biome 自動修正格式與可自動修正的 lint 問題 |
 | `npm run typecheck`      | 以 TypeScript（strict）做型別檢查             |
 | `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
+| `npm run build:save`     | 把寫檔腳本打包成單檔（見「寫檔腳本」）        |
 | `npm run build:site`     | 由行程資料建置靜態行程網站                    |
 
-Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 與 agent 定義檔的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）。
+Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.claude/agents/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 與 agent 定義檔的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）；`scripts/save-plan-result.mjs` 也是打包產物，不要手動修改，改了 `src/save` 要執行 `npm run build:save`。
 
 ## 資料格式
 
@@ -61,9 +62,25 @@ Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workfl
 - 通過的項目都帶 `researchedAt`：通過審核那次規劃的 `now`，沿用上次結果（修正假設或接續）時保留原值，所以接續後又卡住、再接續時仍以最初的研究時間判斷過期。`revise` 沒有過期規則，但上次結果的項目同樣要帶 `researchedAt`。
 - `revise` 與 `resume` 的上次項目都不能有套件以外或重複的 `itemId`；`revise` 另外要涵蓋全部項目。
 - 卡住時結果的 `items` 也保留已通過項目的完整結果，下次接續直接取用。
+- 每一種結果都帶 `requirements`：這次規劃實際用的需求清單（含修正假設時加入的更正需求），存檔後接續規劃的 `resume.requirements` 由它取得。
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
+
+## 寫檔腳本
+
+`.claude/skills/legwork/scripts/save-plan-result.mjs` 把 Workflow 的結果原樣寫進旅行資料夾，不經過模型轉寫，無人值守時也能存檔：
+
+```
+node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <旅行資料夾>
+```
+
+- 結果檔是 Claude Code 背景任務的輸出檔（規劃結果在 `.result`），也接受直接就是規劃結果的 JSON。
+- 寫出 `plan-result.json` 與 `requirements.json`（取自結果的 `requirements`）；`status` 為 `ready` 時另寫 `itinerary.json`。其他狀態不寫也不刪 `itinerary.json`，保留上一版。檔案為 tab 縮排、以換行結尾。
+- 寫入前驗證 `requirements`、ready 時的 `itinerary` 與 `status`；任何一項不合格就一個檔案都不寫，結束碼非 0，stderr 列出欄位路徑與原因。旅行資料夾不存在時會建立。
+- 成功時 stdout 印出 `status：<status>` 與每個寫入的檔案，結束碼 0。
+- 原始碼在 `src/save/`，以 esbuild 連同 zod 打包成不依賴 node_modules 的單檔（資料 repo 沒有 node_modules）。改了 `src/save/` 或它引用的 `src/contracts/` 後要執行 `npm run build:save` 並把產物一起 commit；`src/save/save.test.ts` 會比對重新打包的結果。
+- 資料 repo 的 `.claude/settings.json` 要在 `permissions.allow` 放行 `Bash(node .claude/skills/legwork/scripts/save-plan-result.mjs:*)`，否則無人值守時寫檔會被權限確認擋下。
 
 ## 規劃統計
 
@@ -154,11 +171,12 @@ Biome 不檢查 `.claude/workflows/`、`.claude/agents/` 與 `SKILL.md`：Workfl
 
 ## 引擎 skill
 
-`.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
+`.claude/skills/legwork/SKILL.md` 是擁有者在資料 repo 說「我要規劃一趟旅行」時使用的引擎 skill：分輪追問、確認需求清單後以名稱執行 `legwork-plan`，結果由寫檔腳本（見「寫檔腳本」）寫進 `trips/<出發 YYYY-MM>-<目的地 slug>/`（`requirements.json`、`itinerary.json`、`plan-result.json`）並 commit。
 
 - 規劃卡住（ready 以外的結果）時只寫 `requirements.json` 與 `plan-result.json` 並 commit，訊息標明「規劃卡住，等擁有者回答」；不寫 `itinerary.json`，網站不會發布半成品；已有上一版 ready 行程的旅行再規劃卡住時保留舊的 `itinerary.json`，網站維持上一版完整行程，並告訴擁有者「網站上仍是上一版行程，新的規劃卡住等你回答」。擁有者回答後，skill 把答案整理成需求、重新確認，再以 `resume` 接續，只重跑卡住與受影響的項目。
 
 - 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- 開始前檢查也會確認寫檔腳本存在、`.claude/settings.json` 放行該腳本。
 - 開始前檢查會確認資料 repo 有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`。
 - Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。
 

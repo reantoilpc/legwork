@@ -13,7 +13,9 @@ description: Legwork 規劃引擎。擁有者在資料 repo 說「我要規劃�
 
 - 確認目前目錄是 git repo，且有 `.claude/workflows/legwork-plan.js`。
 - 確認有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`；Workflow 依這三個 agent 類型選模型，缺任何一個 Workflow 都會出錯。
+- 確認有 `.claude/skills/legwork/scripts/save-plan-result.mjs`（寫檔腳本）。
 - 確認你有 Workflow 工具。
+- 確認 `.claude/settings.json` 的 `permissions.allow` 含 `Bash(node .claude/skills/legwork/scripts/save-plan-result.mjs:*)`；沒放行時無人值守寫不了檔。
 - 確認 `.claude/settings.json` 的 `permissions.allow` 含 `WebSearch` 與 `WebFetch`。Workflow 裡的研究員無法跳出權限確認，沒放行就查不到任何來源，每一輪審核都會因缺來源而不通過。
 - 任一項不成立就照「Workflow 無法使用時」停止，不要先開始追問。
 
@@ -88,7 +90,7 @@ Workflow({ name: "legwork-plan", args: { requirements, pack, now, resume: { requ
 ```
 
 - `requirements`：加入擁有者答案後、重新確認過的需求清單。
-- `resume.requirements`：旅行資料夾 `requirements.json` 的內容（上次規劃用的需求清單）。
+- `resume.requirements`：旅行資料夾 `plan-result.json` 的 `requirements`（上次規劃實際用的需求清單，與 `requirements.json` 相同）。
 - `resume.items`：`plan-result.json` 的 `items` 中 `status` 為 `passed` 的項目，原樣傳入，不要改寫（每個項目的 `researchedAt` 是它的研究時間）。
 - 要沿用的項目中只要有一個研究時間超過 14 天，Workflow 就整份重新規劃（結果的 `resume.status` 為 `expired`，`resume.stale` 列出過期的項目與研究時間），照實告訴擁有者這次沒有沿用，以及是哪個項目過期。
 
@@ -104,6 +106,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 | `Workflow "legwork-plan" not found`，或沒有 `.claude/workflows/legwork-plan.js` | 資料 repo 要有 `.claude/workflows/legwork-plan.js`；剛加入的話要開新的工作階段才會載入 |
 | 缺少 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md` 或 `legwork-integrator.md` | 資料 repo 要有這三個 agent 定義檔（Workflow 依它們選模型）；剛加入的話要開新的工作階段才會載入 |
 | 被拒絕，或 `Review dynamic workflow before running` | 在資料 repo 的 `.claude/settings.json` 的 `permissions.allow` 加入 `Workflow(legwork-plan)`；互動模式也可以在審閱畫面選「don't ask again」 |
+| 沒有寫檔腳本，或 `.claude/settings.json` 沒放行它 | 資料 repo 要有 `.claude/skills/legwork/scripts/save-plan-result.mjs`，並在 `permissions.allow` 加入 `Bash(node .claude/skills/legwork/scripts/save-plan-result.mjs:*)`，改完要開新的工作階段 |
 | `.claude/settings.json` 沒放行 `WebSearch`、`WebFetch` | 在 `permissions.allow` 加入 `WebSearch` 與 `WebFetch`，改完要開新的工作階段 |
 | 其他錯誤 | 原樣轉述錯誤訊息 |
 
@@ -119,19 +122,21 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 ### `status` 為 `ready`
 
 1. 旅行資料夾：`trips/<出發年月 YYYY-MM>-<目的地英文小寫 slug>/`，出發年月取 `itinerary.trip.startDate`，slug 只用小寫英數與連字號，例如 `trips/2027-03-tokyo/`。資料夾已存在時，先問擁有者要不要覆蓋；接續規劃時寫回上次卡住時的同一個資料夾，不用再問。
-2. 寫入三個檔案（JSON，tab 縮排）：
-	- `requirements.json`：擁有者確認的需求清單。
-	- `itinerary.json`：結果的 `itinerary`。
-	- `plan-result.json`：Workflow 回傳的完整結果，之後修正假設時要用。
+2. 用寫檔腳本寫檔，不要自己手抄或轉寫結果。結果檔只能是 Workflow 背景任務的輸出檔路徑，不要自己存檔或轉寫：
+
+	```
+	node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <旅行資料夾>
+	```
+
+	腳本寫入 `plan-result.json`（完整結果，之後修正假設要用）、`requirements.json`（這次用的需求清單）與 `itinerary.json`。寫入是全有或全無：結果不合格或寫入途中失敗時，結束碼非 0，資料夾裡原有的檔案維持原樣、不留暫存檔。唯一的例外是還原舊檔也失敗，這時 stderr 會列出舊內容所在的備份檔（`.<檔名>.<數字>.bak`）：不要 commit 這個資料夾，請擁有者處理。把 stderr 列出的問題原樣告訴擁有者並停止，不要自己補寫。
+
+	**這個指令要單獨執行**，不要在後面接 `;`、`&&`、`|`、`echo`、`ls` 等其他指令，否則不符合權限規則，無人值守時會被拒絕。
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
 4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；`unobtainable` 為 `true` 的是官方沒公告、查不到的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
 
 ### 其他 `status`（規劃卡住）
 
-1. 旅行資料夾與 ready 相同，出發年月取需求清單中的出發日期。只寫入兩個檔案（JSON，tab 縮排），**不寫 `itinerary.json`**，網站才不會發布半成品：
-	- `requirements.json`：這次執行用的需求清單。
-	- `plan-result.json`：Workflow 回傳的完整結果，接續時要用它已通過的 `items`。
-	- 資料夾裡已有上一版 ready 的 `itinerary.json`（再規劃時卡住）：保留不動、不刪除，網站維持上一版完整行程；上面兩個檔案照常覆寫。
+1. 旅行資料夾與 ready 相同，出發年月取需求清單中的出發日期。用同一支寫檔腳本寫檔：卡住時腳本只寫 `plan-result.json` 與 `requirements.json`，**不寫 `itinerary.json`**，網站才不會發布半成品；資料夾裡已有上一版 ready 的 `itinerary.json`（再規劃時卡住）時不動它、不刪除，網站維持上一版完整行程。結束碼非 0 時處理方式與 ready 相同。
 2. 只 `git add` 這個資料夾並 commit，訊息標明卡住，例如 `chore(trip): 2027-03 東京規劃卡住，等擁有者回答`。不要 push。
 3. 保留了上一版 `itinerary.json` 時，明確告訴擁有者：「網站上仍是上一版行程，新的規劃卡住等你回答。」
 4. 把問題**一次**整理給擁有者：
