@@ -421,6 +421,33 @@ describe("假設", () => {
 		expect(prompt).toContain("行程明確違反需求時，仍要寫進 gaps");
 	});
 
+	it("統整員提示詞要求：任何 provenance 只要填了 assumptionIds，不論在每天行程或 practicalInfo，status 一律標 unconfirmed；推估但不依賴假設的才標 inferred 且不填 assumptionIds", async () => {
+		const { run, calls } = runtime({
+			review: reviews,
+			integrate: [
+				integration({
+					itinerary: itineraryWithHotelArea,
+					assumptionSources: [
+						{
+							assumptionId: "hotel-area",
+							from: ["lodging-a1", "restaurants-a1"],
+						},
+					],
+				}),
+			],
+		});
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain(
+			"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed",
+		);
+		expect(prompt).toContain(
+			"推估出來但不依賴假設的資訊才標 inferred，而且不填 assumptionIds",
+		);
+	});
+
 	it("沒有任何假設時，規劃結果的假設為空", async () => {
 		const { run } = runtime();
 
