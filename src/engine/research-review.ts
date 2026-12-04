@@ -547,6 +547,7 @@ function reviewPrompt(
 			"- 需求沒寫退路：依同類設施的常見情況推論安排，待確認的部分寫進 unobtainable，check 判 met: true 並在 evidence 註明待確認；不寫進 fixes，也不要求再重查。推論錯了會推翻安排、而且只有擁有者能決定的，仍寫進 questionsForOwner。",
 			"- 例外：有資料顯示行程明確違反需求（例如官方資料顯示有階梯且沒有替代路線、排到公休日），仍判 met: false 並寫進 fixes。",
 			"- 要求研究員逐段查出官方本來沒公布的細節，不屬於 fixes。",
+			"需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時寫進 questionsForOwner，不自行判達成。",
 			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
 		].join("\n"),
 	].join("\n\n");

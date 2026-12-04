@@ -458,6 +458,16 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
+	it("審核員提示詞要求需求可有不同解讀時照字面與擁有者原意判斷、不選寬鬆解讀，真的分不清楚寫進 questionsForOwner", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "review")?.prompt;
+		expect(prompt).toContain("照字面與擁有者的原意判斷，不選比較寬鬆的解讀");
+		expect(prompt).toContain("真的分不清楚時寫進 questionsForOwner");
+	});
+
 	it("審核員自稱通過但漏檢某條只適用該項目的需求時，判為不通過", async () => {
 		const skipsKidMenu: ReviewVerdict = {
 			...passing("restaurants"),

@@ -7265,6 +7265,7 @@ ${JSON.stringify(research)}`,
         "- 需求沒寫退路：依同類設施的常見情況推論安排，待確認的部分寫進 unobtainable，check 判 met: true 並在 evidence 註明待確認；不寫進 fixes，也不要求再重查。推論錯了會推翻安排、而且只有擁有者能決定的，仍寫進 questionsForOwner。",
         "- 例外：有資料顯示行程明確違反需求（例如官方資料顯示有階梯且沒有替代路線、排到公休日），仍判 met: false 並寫進 fixes。",
         "- 要求研究員逐段查出官方本來沒公布的細節，不屬於 fixes。",
+        "需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時寫進 questionsForOwner，不自行判達成。",
         "需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。"
       ].join("\n")
     ].join("\n\n");
@@ -7783,13 +7784,14 @@ ${JSON.stringify(research)}`,
         `審核員先照假設通過的事（方括號內是審核假設編號）：
 ${assumptionLines}`,
         "同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
-        "依賴假設的段落在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼。"
+        "依賴假設的資訊（每天行程、practicalInfo 的預算或其他地方都一樣）在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼，不可標 inferred；標 inferred 的資訊不填 assumptionIds。"
       ].join("\n") : "",
       reservedTodoIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}` : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
         "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
+        "需求文字可以有不同解讀時，照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排），並在相關段落的 provenance note 註明採用的解讀；嚴格解讀做不到才寫進 gaps。",
         "研究內容不足以解決的缺漏寫進 gaps，itemId 填該由哪個研究項目重查；無法歸屬單一項目時填「*」。",
         "適用全部項目（*）的需求沒被滿足時，請在 gaps 指定一個研究項目負責，並在 requirementId 填該需求 id。"
       ].join("\n")
