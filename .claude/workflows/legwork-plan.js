@@ -7265,6 +7265,7 @@ ${JSON.stringify(research)}`,
         "- 需求沒寫退路：依同類設施的常見情況推論安排，待確認的部分寫進 unobtainable，check 判 met: true 並在 evidence 註明待確認；不寫進 fixes，也不要求再重查。推論錯了會推翻安排、而且只有擁有者能決定的，仍寫進 questionsForOwner。",
         "- 例外：有資料顯示行程明確違反需求（例如官方資料顯示有階梯且沒有替代路線、排到公休日），仍判 met: false 並寫進 fixes。",
         "- 要求研究員逐段查出官方本來沒公布的細節，不屬於 fixes。",
+        "需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時寫進 questionsForOwner，不自行判達成。",
         "需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。"
       ].join("\n")
     ].join("\n\n");
@@ -7790,6 +7791,7 @@ ${assumptionLines}`,
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
         "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
+        "需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時不列進 coveredRequirementIds，寫進 gaps 並說明有哪幾種解讀。",
         "研究內容不足以解決的缺漏寫進 gaps，itemId 填該由哪個研究項目重查；無法歸屬單一項目時填「*」。",
         "適用全部項目（*）的需求沒被滿足時，請在 gaps 指定一個研究項目負責，並在 requirementId 填該需求 id。"
       ].join("\n")

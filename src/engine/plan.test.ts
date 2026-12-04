@@ -448,6 +448,18 @@ describe("假設", () => {
 		);
 	});
 
+	it("統整員提示詞要求需求可有不同解讀時照字面與擁有者原意判斷，分不清楚時不算涵蓋並寫進 gaps", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("照字面與擁有者的原意判斷，不選比較寬鬆的解讀");
+		expect(prompt).toContain(
+			"真的分不清楚時不列進 coveredRequirementIds，寫進 gaps",
+		);
+	});
+
 	it("沒有任何假設時，規劃結果的假設為空", async () => {
 		const { run } = runtime();
 

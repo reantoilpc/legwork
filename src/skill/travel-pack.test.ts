@@ -20,4 +20,11 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		expect(result.value.items.map((item) => item.id)).toEqual(["sights"]);
 	});
+
+	it("審核標準寫明雨天備案是當天景點以外另排的室內地點，室內景點本身不算", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.items[0]?.rubric ?? "";
+		expect(rubric).toContain("當天景點以外另排的室內地點");
+		expect(rubric).toContain("室內景點本身不算備案");
+	});
 });
