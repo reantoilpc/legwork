@@ -489,7 +489,7 @@ function integrationPrompt(
 			? [
 					`審核員先照假設通過的事（方括號內是審核假設編號）：\n${assumptionLines}`,
 					"同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
-					"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed；標 inferred 的資訊不填 assumptionIds。",
+					"依賴假設的資訊（每天行程、practicalInfo 的預算或其他地方都一樣）在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼，不可標 inferred；標 inferred 的資訊不填 assumptionIds。",
 				].join("\n")
 			: "",
 		reservedTodoIds.length > 0

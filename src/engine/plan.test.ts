@@ -434,14 +434,14 @@ describe("假設", () => {
 		expect(prompt).toContain("行程明確違反需求時，仍要寫進 gaps");
 	});
 
-	it("有審核假設時，統整員提示詞要求：任何 provenance 只要填了 assumptionIds，status 一律標 unconfirmed；標 inferred 的資訊不填 assumptionIds", async () => {
+	it("有審核假設時，統整員提示詞要求：依賴假設的資訊不論在哪裡都填 assumptionIds、標 unconfirmed 並在 note 說明，不可標 inferred；標 inferred 的資訊不填 assumptionIds", async () => {
 		const { run, calls } = runtime({ review: reviews });
 
 		await run();
 
 		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
 		expect(prompt).toContain(
-			"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed；標 inferred 的資訊不填 assumptionIds",
+			"依賴假設的資訊（每天行程、practicalInfo 的預算或其他地方都一樣）在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼，不可標 inferred；標 inferred 的資訊不填 assumptionIds",
 		);
 	});
 
