@@ -489,7 +489,7 @@ function integrationPrompt(
 			? [
 					`審核員先照假設通過的事（方括號內是審核假設編號）：\n${assumptionLines}`,
 					"同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
-					"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed，note 說明待確認什麼；推估出來但不依賴假設的資訊才標 inferred，而且不填 assumptionIds。",
+					"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed；標 inferred 的資訊不填 assumptionIds。",
 				].join("\n")
 			: "",
 		reservedTodoIds.length > 0
@@ -500,7 +500,7 @@ function integrationPrompt(
 			: "",
 		[
 			"coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
-			"需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時不列進 coveredRequirementIds，寫進 gaps 並說明有哪幾種解讀。",
+			"需求文字可以有不同解讀時，照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排），並在相關段落的 provenance note 註明採用的解讀；嚴格解讀做不到才寫進 gaps。",
 			"研究內容不足以解決的缺漏寫進 gaps，itemId 填該由哪個研究項目重查；無法歸屬單一項目時填「*」。",
 			"適用全部項目（*）的需求沒被滿足時，請在 gaps 指定一個研究項目負責，並在 requirementId 填該需求 id。",
 		].join("\n"),

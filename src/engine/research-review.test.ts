@@ -458,7 +458,7 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
-	it("審核員提示詞要求需求可有不同解讀時照字面與擁有者原意判斷，不選寬鬆解讀，分不清楚寫進 questionsForOwner", async () => {
+	it("審核員提示詞要求需求可有不同解讀時照字面與擁有者原意判斷、不選寬鬆解讀，真的分不清楚寫進 questionsForOwner", async () => {
 		const { run, calls } = runtime();
 
 		await run();

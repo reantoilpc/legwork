@@ -324,6 +324,19 @@ describe("統整", () => {
 		expect(count(calls, "integrate")).toBe(1);
 		expect(result.stats.agents).toBe(7);
 	});
+
+	it("統整員提示詞要求需求可有不同解讀時照較嚴格的解讀安排並在 provenance note 註明，嚴格解讀做不到才寫進 gaps", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain(
+			"照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排）",
+		);
+		expect(prompt).toContain("provenance note 註明採用的解讀");
+		expect(prompt).toContain("嚴格解讀做不到才寫進 gaps");
+	});
 });
 
 function assuming(itemId: string, assumptions: string[]): ReviewVerdict {
@@ -421,43 +434,24 @@ describe("假設", () => {
 		expect(prompt).toContain("行程明確違反需求時，仍要寫進 gaps");
 	});
 
-	it("統整員提示詞要求：任何 provenance 只要填了 assumptionIds，不論在每天行程或 practicalInfo，status 一律標 unconfirmed；推估但不依賴假設的才標 inferred 且不填 assumptionIds", async () => {
-		const { run, calls } = runtime({
-			review: reviews,
-			integrate: [
-				integration({
-					itinerary: itineraryWithHotelArea,
-					assumptionSources: [
-						{
-							assumptionId: "hotel-area",
-							from: ["lodging-a1", "restaurants-a1"],
-						},
-					],
-				}),
-			],
-		});
+	it("有審核假設時，統整員提示詞要求：任何 provenance 只要填了 assumptionIds，status 一律標 unconfirmed；標 inferred 的資訊不填 assumptionIds", async () => {
+		const { run, calls } = runtime({ review: reviews });
 
 		await run();
 
 		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
 		expect(prompt).toContain(
-			"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed",
-		);
-		expect(prompt).toContain(
-			"推估出來但不依賴假設的資訊才標 inferred，而且不填 assumptionIds",
+			"任何 provenance 只要填了 assumptionIds（每天行程、practicalInfo 的預算或其他地方都一樣），status 一律標 unconfirmed；標 inferred 的資訊不填 assumptionIds",
 		);
 	});
 
-	it("統整員提示詞要求需求可有不同解讀時照字面與擁有者原意判斷，分不清楚時不算涵蓋並寫進 gaps", async () => {
+	it("沒有審核假設時，統整員提示詞不出現 assumptionIds 的標記規則", async () => {
 		const { run, calls } = runtime();
 
 		await run();
 
 		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
-		expect(prompt).toContain("照字面與擁有者的原意判斷，不選比較寬鬆的解讀");
-		expect(prompt).toContain(
-			"真的分不清楚時不列進 coveredRequirementIds，寫進 gaps",
-		);
+		expect(prompt).not.toContain("標 inferred 的資訊不填 assumptionIds");
 	});
 
 	it("沒有任何假設時，規劃結果的假設為空", async () => {
