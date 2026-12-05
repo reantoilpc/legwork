@@ -89,8 +89,7 @@ function reportCycle(
 			if (!remaining.has(item.id)) return;
 			const dependsOnRemaining = edges[index]?.some((d) => remaining.has(d));
 			const dependedOn = items.some(
-				(other, o) =>
-					remaining.has(other.id) && edges[o]?.includes(item.id),
+				(other, o) => remaining.has(other.id) && edges[o]?.includes(item.id),
 			);
 			if (!dependsOnRemaining || !dependedOn) {
 				remaining.delete(item.id);

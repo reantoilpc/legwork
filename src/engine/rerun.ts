@@ -10,6 +10,8 @@ import type {
 /** 只重跑部分項目、其餘沿用上次通過結果的計畫；修正假設與接續卡住的規劃共用。 */
 export interface RerunPlan {
 	targets: ResearchTarget[];
+	/** 不重跑、但被重跑項目依賴的項目，其通過結果要給被依賴者看。 */
+	settled: PassedItem[];
 	/** 依 pack 項目順序，把重跑結果放回上次結果的對應位置；reused 是沿用上次結果的項目。 */
 	merge(rerun: ItemOutcome[]): { items: ItemOutcome[]; reused: string[] };
 }

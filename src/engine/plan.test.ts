@@ -54,6 +54,20 @@ const pack: PackDefinition = {
 	outputFormat: "itinerary",
 };
 
+const packWithTransit: PackDefinition = {
+	...pack,
+	items: [
+		...pack.items,
+		{
+			id: "transit",
+			title: "交通",
+			researchBrief: "查景點之間的路線",
+			rubric: "每段路線有來源",
+			dependsOn: ["attractions"],
+		},
+	],
+};
+
 const baseInput: PlanInput = {
 	requirements,
 	pack,
@@ -64,6 +78,7 @@ const applicable: Record<string, string[]> = {
 	attractions: ["kid-nap", "stroller"],
 	restaurants: ["kid-nap", "kid-menu"],
 	lodging: ["kid-nap"],
+	transit: ["kid-nap"],
 };
 
 const allRequirementIds = requirements.requirements.map((r) => r.id);
@@ -166,7 +181,7 @@ function fakeAgent(script: Script) {
 			const replies = script.integrate ?? [integration()];
 			return reply(replies[Math.min(nth, replies.length - 1)]);
 		}
-		const itemId = pack.items.find((item) =>
+		const itemId = packWithTransit.items.find((item) =>
 			options.label.includes(item.id),
 		)?.id;
 		if (!itemId) throw new Error(`label 沒有標出研究項目：${options.label}`);
@@ -909,14 +924,6 @@ describe("擁有者修正假設", () => {
 				},
 			},
 			"revise.previous.assumptions.2.id",
-		],
-		[
-			"上次結果沒有涵蓋全部項目",
-			{
-				...correctHotelArea,
-				previous: { ...previous, items: previous.items.slice(1) },
-			},
-			"revise.previous.items",
 		],
 		[
 			"上次結果的項目不在套件中",
@@ -2296,5 +2303,292 @@ describe("結果帶上這次用的需求清單", () => {
 		);
 
 		expect(result.requirements).toEqual(requirements);
+	});
+});
+
+describe("項目依賴", () => {
+	const withTransit = { pack: packWithTransit };
+	const transitIds = ["attractions", "restaurants", "lodging", "transit"];
+
+	function passedItem(
+		itemId: string,
+		researchedAt = baseInput.now,
+	): PassedItem {
+		return {
+			itemId,
+			status: "passed",
+			rounds: 1,
+			researchedAt,
+			research: { summary: `${itemId} 上次的研究`, entries: [] },
+			verdict: passing(itemId),
+			assumptions: [],
+			suggestions: [],
+		};
+	}
+
+	const firstCall = (calls: Call[], role: RoleName, itemId: string) =>
+		calls.findIndex((c) => c.role === role && c.itemId === itemId);
+	const lastCall = (calls: Call[], role: RoleName, itemId: string) =>
+		calls.findLastIndex((c) => c.role === role && c.itemId === itemId);
+
+	it("交通在景點通過後才派，提示詞帶著景點的研究結果，沒有依賴的項目仍同時開始", async () => {
+		const { run, calls } = runtime();
+
+		const result = expectStatus(await run(withTransit), "ready");
+
+		expect(result.items.map((item) => item.itemId)).toEqual(transitIds);
+		expect(firstCall(calls, "research", "transit")).toBeGreaterThan(
+			firstCall(calls, "review", "attractions"),
+		);
+		expect(firstCall(calls, "research", "lodging")).toBeLessThan(
+			firstCall(calls, "review", "attractions"),
+		);
+		const transitPrompt = calls.find(
+			(c) => c.role === "research" && c.itemId === "transit",
+		)?.prompt;
+		expect(transitPrompt).toContain("attractions 研究第 1 版");
+		expectBalanced(result, calls);
+	});
+
+	it("景點沒通過時交通不派 agent，結果與統計標明依賴沒通過", async () => {
+		const { run, calls } = runtime({
+			review: { attractions: [failing("attractions")] },
+		});
+
+		const result = expectStatus(await run(withTransit), "needs-owner-input");
+
+		expect(count(calls, "research", "transit")).toBe(0);
+		expect(result.stuck.find((s) => s.itemId === "transit")).toMatchObject({
+			stopReason: "dependency-not-passed",
+			questions: [],
+		});
+		expect(result.stats.items.find((i) => i.itemId === "transit")).toEqual(
+			itemStats("transit", {
+				status: "stuck",
+				totalRounds: 0,
+				passedFirstRound: false,
+				agents: 0,
+				wastedAgents: 0,
+				issues: null,
+				stopReason: "dependency-not-passed",
+			}),
+		);
+		expectBalanced(result, calls);
+	});
+
+	it("統整退回景點時，交通跟著重查並拿到景點新的研究結果，退回交通本身則只重查交通", async () => {
+		const gap = (itemId: string) =>
+			integration({ gaps: [{ itemId, problem: "第二天沒有休息時間" }] });
+		const sights = runtime({ integrate: [gap("attractions"), integration()] });
+
+		const result = expectStatus(await sights.run(withTransit), "ready");
+
+		expect(count(sights.calls, "research", "attractions")).toBe(2);
+		expect(count(sights.calls, "research", "transit")).toBe(2);
+		expect(count(sights.calls, "research", "restaurants")).toBe(1);
+		expect(lastCall(sights.calls, "research", "transit")).toBeGreaterThan(
+			lastCall(sights.calls, "review", "attractions"),
+		);
+		const second = sights.calls.filter(
+			(c) => c.role === "research" && c.itemId === "transit",
+		)[1]?.prompt;
+		expect(second).toContain("attractions 研究第 2 版");
+		expect(second).toContain("依賴的項目「景點」重新研究了");
+		expect(second).toContain("transit 研究第 1 版");
+		expect(
+			result.stats.items.find((i) => i.itemId === "transit"),
+		).toMatchObject({ totalRounds: 2, agents: 4, wastedAgents: 2 });
+		expectBalanced(result, sights.calls);
+
+		const transit = runtime({ integrate: [gap("transit"), integration()] });
+		expectStatus(await transit.run(withTransit), "ready");
+		expect(count(transit.calls, "research", "transit")).toBe(2);
+		expect(count(transit.calls, "research", "attractions")).toBe(1);
+	});
+
+	it("退回重查時景點沒通過，交通不再重查，回報需要擁有者回答", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				integration({ gaps: [{ itemId: "attractions", problem: "太趕" }] }),
+			],
+			review: { attractions: [passing("attractions"), failing("attractions")] },
+		});
+
+		const result = expectStatus(await run(withTransit), "needs-owner-input");
+
+		expect(count(calls, "research", "transit")).toBe(1);
+		expect(result.stuck.map((s) => [s.itemId, s.stopReason])).toContainEqual([
+			"transit",
+			"dependency-not-passed",
+		]);
+	});
+
+	describe("修改行程", () => {
+		const hotelAssumption = (affects: string[]) => ({
+			...hotelAreaAssumption,
+			affects,
+		});
+		const previousItems = transitIds.map((id) =>
+			passedItem(id, "2027-01-10T09:00:00+08:00"),
+		);
+		const correct = (affects: string[]): NonNullable<PlanInput["revise"]> => ({
+			previous: {
+				items: previousItems,
+				assumptions: [hotelAssumption(affects)],
+			},
+			corrections: [{ assumptionId: "hotel-area", correction: "飯店在新宿" }],
+		});
+		function reviewsCorrection(itemId: string) {
+			const verdict = passing(itemId);
+			return {
+				[itemId]: [
+					{
+						...verdict,
+						checks: [
+							...verdict.checks,
+							{
+								requirementId: "owner-correction-1",
+								met: true,
+								evidence: "已改以新宿安排",
+							},
+						],
+					},
+				],
+			};
+		}
+		const covered = integration({
+			coveredRequirementIds: [...allRequirementIds, "owner-correction-1"],
+		});
+
+		it("更正影響景點時，交通跟著重跑，沿用的景點結果直接給交通", async () => {
+			const { run, calls } = runtime({
+				review: reviewsCorrection("attractions"),
+				integrate: [covered],
+			});
+
+			const result = expectStatus(
+				await run({ ...withTransit, revise: correct(["attractions"]) }),
+				"ready",
+			);
+
+			expect(count(calls, "research", "attractions")).toBe(1);
+			expect(count(calls, "research", "transit")).toBe(1);
+			expect(count(calls, "research", "restaurants")).toBe(0);
+			expect(result.stats.items.map((i) => [i.itemId, i.reused])).toEqual([
+				["attractions", false],
+				["restaurants", true],
+				["lodging", true],
+				["transit", false],
+			]);
+			expectBalanced(result, calls);
+		});
+
+		it("更正只影響交通時，景點不重跑，交通拿到沿用的景點研究結果", async () => {
+			const { run, calls } = runtime({
+				review: reviewsCorrection("transit"),
+				integrate: [covered],
+			});
+
+			expectStatus(
+				await run({ ...withTransit, revise: correct(["transit"]) }),
+				"ready",
+			);
+
+			expect(count(calls, "research", "attractions")).toBe(0);
+			expect(
+				calls.find((c) => c.role === "research" && c.itemId === "transit")
+					?.prompt,
+			).toContain("attractions 上次的研究");
+		});
+
+		it("舊的規劃結果沒有交通時不報錯，交通當成新項目從頭研究", async () => {
+			const old = correct(["restaurants"]);
+			old.previous.items = old.previous.items.filter(
+				(i) => i.itemId !== "transit",
+			);
+			const { run, calls } = runtime({
+				review: reviewsCorrection("restaurants"),
+				integrate: [covered],
+			});
+
+			const result = expectStatus(
+				await run({ ...withTransit, revise: old }),
+				"ready",
+			);
+
+			expect(count(calls, "research", "transit")).toBe(1);
+			expect(count(calls, "research", "attractions")).toBe(0);
+			expect(result.items.map((i) => i.itemId)).toEqual(transitIds);
+		});
+	});
+
+	describe("接續規劃", () => {
+		const resumeFrom = (items: PassedItem[]) => ({
+			requirements,
+			items,
+		});
+
+		it("上次景點卡住、交通因此沒研究，接續時兩者都重跑，景點先、交通後", async () => {
+			const stuck = runtime({
+				review: { attractions: [failing("attractions")] },
+			});
+			const first = expectStatus(
+				await stuck.run(withTransit),
+				"needs-owner-input",
+			);
+			const passed = first.items.filter((i) => i.status === "passed");
+			expect(passed.map((i) => i.itemId)).toEqual(["restaurants", "lodging"]);
+
+			const { run, calls } = runtime();
+			const result = expectStatus(
+				await run({ ...withTransit, resume: resumeFrom(passed) }),
+				"ready",
+			);
+
+			expect(result.resume).toEqual({
+				status: "resumed",
+				rerun: ["attractions", "transit"],
+			});
+			expect(firstCall(calls, "research", "transit")).toBeGreaterThan(
+				firstCall(calls, "review", "attractions"),
+			);
+		});
+
+		it("需求變更讓景點重跑時，上次已通過的交通也重跑，且不因研究時間過舊而整份重來", async () => {
+			const items = [
+				passedItem("attractions"),
+				passedItem("restaurants"),
+				passedItem("lodging"),
+				passedItem("transit", "2027-01-01T09:00:00+08:00"),
+			];
+			const changed: RequirementList = {
+				...requirements,
+				requirements: requirements.requirements.map((r) =>
+					r.id === "stroller" ? { ...r, text: "景點要能推雙人嬰兒車" } : r,
+				),
+			};
+			const { run, calls } = runtime();
+
+			const result = expectStatus(
+				await run({
+					...withTransit,
+					requirements: changed,
+					now: "2027-01-20T09:00:00+08:00",
+					resume: resumeFrom(items),
+				}),
+				"ready",
+			);
+
+			expect(result.resume).toEqual({
+				status: "resumed",
+				rerun: ["attractions", "transit"],
+			});
+			expect(count(calls, "research", "restaurants")).toBe(0);
+			const transitPrompt = calls.find(
+				(c) => c.role === "research" && c.itemId === "transit",
+			)?.prompt;
+			expect(transitPrompt).toContain("transit 上次的研究");
+			expect(transitPrompt).toContain("依賴的項目「景點」重新研究了");
+		});
 	});
 });

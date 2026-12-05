@@ -13,6 +13,7 @@ import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
+import { withDependents } from "./dependencies.js";
 import {
 	AgentLimitReached,
 	defaultLimits,
@@ -122,7 +123,9 @@ export async function runPlan(
 	const researched = session.summarize(await researchAll());
 	async function researchAll() {
 		if (!rerunPlan) return session.research(session.allItems());
-		const merged = rerunPlan.merge(await session.research(rerunPlan.targets));
+		const merged = rerunPlan.merge(
+			await session.research(rerunPlan.targets, rerunPlan.settled),
+		);
 		session.ledger.markReused(merged.reused);
 		return merged.items;
 	}
@@ -206,6 +209,7 @@ export async function runPlan(
 		);
 		const rerun = await session.research(
 			retryTargets(correctedInput, items, review.retries),
+			items,
 		);
 		const merged = items.map(
 			(passed): ItemOutcome =>
@@ -456,12 +460,13 @@ function retryTargets(
 	items: PassedItem[],
 	retries: Map<string, string[]>,
 ): ResearchTarget[] {
-	return input.pack.items.flatMap((item) => {
+	const targets = input.pack.items.flatMap((item): ResearchTarget[] => {
 		const problems = retries.get(item.id);
 		const passed = items.find((outcome) => outcome.itemId === item.id);
 		if (!problems || !passed) return [];
 		return [{ item, problems, prior: passed.research }];
 	});
+	return withDependents(input.pack, targets, items);
 }
 
 function integrationPrompt(

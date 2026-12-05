@@ -39,9 +39,7 @@
 			"title": "交通",
 			"researchBrief": "住宿與景點之間的路線與時間",
 			"rubric": "每段路線時間附來源",
-			"dependsOn": [
-				"sights"
-			]
+			"dependsOn": ["sights"]
 		}
 	],
 	"integratorRubric": "檢查時間衝突、移動時間、營業與休館日、小孩作息與預算",

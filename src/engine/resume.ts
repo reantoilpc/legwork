@@ -4,6 +4,7 @@ import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
+import { withDependents } from "./dependencies.js";
 import {
 	assertNoIssues,
 	mergeRerun,
@@ -83,7 +84,7 @@ export function planResume(
 	now: string,
 ): ResumePlan {
 	const changed = changedRequirements(resume.requirements, requirements);
-	const targets = pack.items.flatMap((item): ResearchTarget[] => {
+	const changedTargets = pack.items.flatMap((item): ResearchTarget[] => {
 		const previous = resume.items.find(({ itemId }) => itemId === item.id);
 		if (!previous) return [freshTarget(item)];
 		const affecting = changed.filter(
@@ -100,6 +101,7 @@ export function planResume(
 			},
 		];
 	});
+	const targets = withDependents(pack, changedTargets, resume.items);
 	const rerun = new Set(targets.map(({ item }) => item.id));
 	const stale = pack.items.flatMap((item): StaleItem[] => {
 		const previous = resume.items.find(({ itemId }) => itemId === item.id);
@@ -114,6 +116,7 @@ export function planResume(
 		report: { status: "resumed", rerun: [...rerun] },
 		plan: {
 			targets,
+			settled: resume.items,
 			merge: (results) => mergeRerun(pack, resume.items, results),
 		},
 	};

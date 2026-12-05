@@ -22,9 +22,7 @@
 				"title": "transport",
 				"researchBrief": "查",
 				"rubric": "附來源",
-				"dependsOn": [
-					"nowhere"
-				]
+				"dependsOn": ["nowhere"]
 			}
 		],
 		"integratorRubric": "檢查時間衝突",

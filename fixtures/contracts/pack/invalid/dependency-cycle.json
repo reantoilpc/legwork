@@ -16,18 +16,14 @@
 				"title": "sights",
 				"researchBrief": "查",
 				"rubric": "附來源",
-				"dependsOn": [
-					"transport"
-				]
+				"dependsOn": ["transport"]
 			},
 			{
 				"id": "transport",
 				"title": "transport",
 				"researchBrief": "查",
 				"rubric": "附來源",
-				"dependsOn": [
-					"sights"
-				]
+				"dependsOn": ["sights"]
 			}
 		],
 		"integratorRubric": "檢查時間衝突",

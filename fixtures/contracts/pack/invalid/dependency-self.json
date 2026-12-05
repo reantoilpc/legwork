@@ -16,9 +16,7 @@
 				"title": "sights",
 				"researchBrief": "查",
 				"rubric": "附來源",
-				"dependsOn": [
-					"sights"
-				]
+				"dependsOn": ["sights"]
 			}
 		],
 		"integratorRubric": "檢查時間衝突",
