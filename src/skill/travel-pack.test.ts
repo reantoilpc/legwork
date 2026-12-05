@@ -64,10 +64,10 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 	it("交通的審核標準要求路線時間有來源、不得低估、要有休息時間、考慮小孩作息與旺季，金額附幣別", () => {
 		const rubric = find("transport").rubric;
 		for (const keyword of [
-			"所需時間都要有來源",
+			"所需時間沒有來源",
 			"寫出試過的來源",
-			"移動時間不能低估",
-			"留有休息時間",
+			"移動時間低估到趕不上下一個安排",
+			"沒有留下休息時間",
 			"小孩午睡時段",
 			"旺季",
 			"金額要附幣別",
@@ -80,12 +80,14 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		const rubric = find("transport").rubric;
 		for (const keyword of [
 			"只有會讓行程走不通的問題才不通過",
-			"距離和平均車速估算並註明是估算",
+			"主要路線（雨天備案以外）的所需時間沒有來源",
+			"雨天備案的路線只要交通方式與概略時間合理，可以用距離和平均車速估算並註明是估算",
 			"寫進建議，不退回",
 		]) {
 			expect(rubric).toContain(keyword);
 		}
 		expect(rubric).not.toContain("漏掉任何一段都不通過");
+		expect(rubric).not.toContain("估得比來源短就不通過");
 	});
 
 	it("交通的研究範圍：雨天備案只寫概略交通，票券只比較最常見的幾種", () => {
