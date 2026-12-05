@@ -197,7 +197,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 
 - 規劃卡住（ready 以外的結果）時只寫 `requirements.json` 與 `plan-result.json` 並 commit，訊息標明「規劃卡住，等擁有者回答」；不寫 `itinerary.json`，網站不會發布半成品；已有上一版 ready 行程的旅行再規劃卡住時保留舊的 `itinerary.json`，網站維持上一版完整行程，並告訴擁有者「網站上仍是上一版行程，新的規劃卡住等你回答」。擁有者回答後，skill 把答案整理成需求、重新確認，再以 `resume` 接續，只重跑卡住與受影響的項目。
 
-- 套件放在 skill 目錄的 `packs/travel.json`，有「景點與時段」（`sights`）與「交通」（`transport`，依賴 `sights`）兩個研究項目：交通在景點通過後查住宿與景點之間、景點之間的路線與時間、交通票券與往返機場；需求有提到時（例如推嬰兒車、行動不便）才查無階梯動線，需求寫了查不到時的退路（例如改搭計程車）才查退路的車程與車資，景點的交通與時間改由交通項目負責；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- 套件放在 skill 目錄的 `packs/travel.json`，有「景點與時段」（`sights`）與「交通」（`transport`，依賴 `sights`）兩個研究項目：交通在景點通過後查住宿與景點之間、景點之間的路線與時間、交通票券與往返機場；需求有提到時（例如推嬰兒車、行動不便）才查無階梯動線，需求寫了查不到時的退路（例如改搭計程車）才查退路的車程與車資，雨天備案的路線只寫交通方式與概略時間，票券只比較不買與最常見的 2～3 種；交通的審核只擋會讓行程走不通的問題（漏掉路線、時間低估到趕不上或壓到午睡、需要時缺無階梯資訊），月台編號、加總小誤差這類細節寫進建議（#19 沙箱實跑時交通每輪都被挑出新細節而卡住）；景點的交通與時間改由交通項目負責；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
 - 開始前檢查也會確認寫檔腳本存在、`.claude/settings.json` 放行該腳本。
 - 開始前檢查會確認資料 repo 有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`。
 - Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。

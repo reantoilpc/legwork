@@ -76,6 +76,25 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 	});
 
+	it("交通的審核只擋會讓行程走不通的問題，細節寫進建議，避免每輪挑出新細節而卡住（#19 沙箱實跑）", () => {
+		const rubric = find("transport").rubric;
+		for (const keyword of [
+			"只有會讓行程走不通的問題才不通過",
+			"距離和平均車速估算並註明是估算",
+			"寫進建議，不退回",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+		expect(rubric).not.toContain("漏掉任何一段都不通過");
+	});
+
+	it("交通的研究範圍：雨天備案只寫概略交通，票券只比較最常見的幾種", () => {
+		const brief = find("transport").researchBrief;
+		expect(brief).toContain("雨天備案的路線只要寫交通方式和概略時間");
+		expect(brief).toContain("照它要取代的時段算");
+		expect(brief).toContain("最常見的 2～3 種票券");
+	});
+
 	it("景點的審核標準包含休息時間、小孩午睡與旺季人潮", () => {
 		const rubric = find("sights").rubric;
 		for (const keyword of ["午睡時段", "休息時間", "旺季"]) {
