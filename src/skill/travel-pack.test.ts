@@ -45,12 +45,20 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		for (const keyword of [
 			"轉乘與步行",
 			"無階梯動線與電梯",
-			"計程車的車程與車資",
+			"車程與車資",
 			"交通票券",
 			"往返機場",
 		]) {
 			expect(brief).toContain(keyword);
 		}
+	});
+
+	it("無階梯動線與計程車退路只在需求有提到時才查，不是每趟旅行的必要條件", () => {
+		const { researchBrief, rubric } = find("transport");
+		expect(researchBrief).toContain("需求有提到");
+		expect(researchBrief).toContain("需求寫了查不到時的退路");
+		expect(rubric).toContain("需求有提到");
+		expect(rubric).not.toContain("推嬰兒車的路線要有");
 	});
 
 	it("交通的審核標準要求路線時間有來源、不得低估、要有休息時間、考慮小孩作息與旺季，金額附幣別", () => {
