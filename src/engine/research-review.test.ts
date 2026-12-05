@@ -1103,7 +1103,7 @@ describe("項目依賴", () => {
 				(c) => c.role === role && c.itemId === "transit",
 			)?.prompt;
 			expect(prompt).toContain("淺草寺與上野公園");
-			expect(prompt).toContain("景點");
+			expect(prompt).toContain("依賴項目「景點」");
 		}
 		const attractionsPrompts = calls
 			.filter((c) => c.itemId === "attractions" && c.role === "research")

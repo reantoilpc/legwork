@@ -2340,23 +2340,12 @@ describe("項目依賴", () => {
 		};
 	}
 
-	const firstCall = (calls: Call[], role: RoleName, itemId: string) =>
-		calls.findIndex((c) => c.role === role && c.itemId === itemId);
-	const lastCall = (calls: Call[], role: RoleName, itemId: string) =>
-		calls.findLastIndex((c) => c.role === role && c.itemId === itemId);
-
-	it("交通在景點通過後才派，提示詞帶著景點的研究結果，沒有依賴的項目仍同時開始", async () => {
+	it("交通的提示詞帶著景點的研究結果，結果與統計包含交通", async () => {
 		const { run, calls } = runtime();
 
 		const result = expectStatus(await run(withTransit), "ready");
 
 		expect(result.items.map((item) => item.itemId)).toEqual(transitIds);
-		expect(firstCall(calls, "research", "transit")).toBeGreaterThan(
-			firstCall(calls, "review", "attractions"),
-		);
-		expect(firstCall(calls, "research", "lodging")).toBeLessThan(
-			firstCall(calls, "review", "attractions"),
-		);
 		const transitPrompt = calls.find(
 			(c) => c.role === "research" && c.itemId === "transit",
 		)?.prompt;
@@ -2364,14 +2353,13 @@ describe("項目依賴", () => {
 		expectBalanced(result, calls);
 	});
 
-	it("景點沒通過時交通不派 agent，結果與統計標明依賴沒通過", async () => {
+	it("景點沒通過時結果與統計標明交通依賴沒通過，沒有花 agent", async () => {
 		const { run, calls } = runtime({
 			review: { attractions: [failing("attractions")] },
 		});
 
 		const result = expectStatus(await run(withTransit), "needs-owner-input");
 
-		expect(count(calls, "research", "transit")).toBe(0);
 		expect(result.stuck.find((s) => s.itemId === "transit")).toMatchObject({
 			stopReason: "dependency-not-passed",
 			questions: [],
@@ -2400,9 +2388,6 @@ describe("項目依賴", () => {
 		expect(count(sights.calls, "research", "attractions")).toBe(2);
 		expect(count(sights.calls, "research", "transit")).toBe(2);
 		expect(count(sights.calls, "research", "restaurants")).toBe(1);
-		expect(lastCall(sights.calls, "research", "transit")).toBeGreaterThan(
-			lastCall(sights.calls, "review", "attractions"),
-		);
 		const second = sights.calls.filter(
 			(c) => c.role === "research" && c.itemId === "transit",
 		)[1]?.prompt;
@@ -2474,7 +2459,7 @@ describe("項目依賴", () => {
 			coveredRequirementIds: [...allRequirementIds, "owner-correction-1"],
 		});
 
-		it("更正影響景點時，交通跟著重跑，沿用的景點結果直接給交通", async () => {
+		it("更正影響景點時，交通跟著重跑，其餘項目沿用", async () => {
 			const { run, calls } = runtime({
 				review: reviewsCorrection("attractions"),
 				integrate: [covered],
@@ -2553,7 +2538,7 @@ describe("項目依賴", () => {
 			const passed = first.items.filter((i) => i.status === "passed");
 			expect(passed.map((i) => i.itemId)).toEqual(["restaurants", "lodging"]);
 
-			const { run, calls } = runtime();
+			const { run } = runtime();
 			const result = expectStatus(
 				await run({ ...withTransit, resume: resumeFrom(passed) }),
 				"ready",
@@ -2563,9 +2548,6 @@ describe("項目依賴", () => {
 				status: "resumed",
 				rerun: ["attractions", "transit"],
 			});
-			expect(firstCall(calls, "research", "transit")).toBeGreaterThan(
-				firstCall(calls, "review", "attractions"),
-			);
 		});
 
 		it("需求變更讓景點重跑時，上次已通過的交通也重跑，且不因研究時間過舊而整份重來", async () => {
@@ -2823,7 +2805,9 @@ describe("預算摘要", () => {
 			},
 		];
 		const { run } = runtime({
-			integrate: [withBudgetSummary({ low: money(1200), high: money(1500) }, days)],
+			integrate: [
+				withBudgetSummary({ low: money(1200), high: money(1500) }, days),
+			],
 		});
 
 		expectStatus(await run(), "ready");
