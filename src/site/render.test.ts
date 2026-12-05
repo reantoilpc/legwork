@@ -136,8 +136,29 @@ describe("行程網站首頁的預算摘要", () => {
 			indexHtml(loadItinerary("with-budget-summary.json")),
 		);
 
-		expect(text).toContain("估計花費 26000～34600 TWD（含門票、交通、餐費）");
+		expect(text).toContain(
+			"估計花費 26000～34600 TWD（約 120000～160000 JPY，匯率 2026-11-30，含門票、交通、餐費）",
+		);
 		expect(text).not.toContain("超支理由");
+	});
+
+	it("下限與上限的匯率日期不同時，兩個日期都標出來", () => {
+		const itinerary = loadItinerary("with-budget-summary.json");
+		const { budgetSummary } = itinerary;
+		if (!budgetSummary) throw new Error("fixture 要有預算摘要");
+		const text = visibleText(
+			indexHtml({
+				...itinerary,
+				budgetSummary: {
+					...budgetSummary,
+					high: { ...budgetSummary.high, rateDate: "2026-12-04" },
+				},
+			}),
+		);
+
+		expect(text).toContain(
+			"估計花費 26000～34600 TWD（約 120000～160000 JPY，下限匯率 2026-11-30、上限匯率 2026-12-04，含門票、交通、餐費）",
+		);
 	});
 
 	it("有超支理由時一併顯示", () => {
