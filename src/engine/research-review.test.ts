@@ -4,6 +4,7 @@ import type { PackDefinition } from "../contracts/pack.js";
 import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import type { ResearchItem } from "./pack-items.js";
 import {
 	type AgentOptions,
 	defaultLimits,
@@ -43,7 +44,7 @@ const pack: PackDefinition = {
 	outputFormat: "itinerary",
 };
 
-const transitItem: PackDefinition["items"][number] = {
+const transitItem: ResearchItem = {
 	id: "transit",
 	title: "交通",
 	researchBrief: "查景點之間的路線",
