@@ -2667,6 +2667,22 @@ describe("預算摘要", () => {
 		expect(result.itinerary.budgetSummary?.overrunReason).toBe("旺季住宿漲價");
 	});
 
+	it("上限沒超過預算卻填了超支理由時視為統整問題，避免網站顯示不存在的超支", async () => {
+		const { run } = runtime({
+			integrate: [withBudgetSummary({ overrunReason: "旺季住宿漲價" })],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved).toEqual([
+			{
+				itemId: "*",
+				problem:
+					"估計花費上限 40000 TWD 沒有超過預算 60000 TWD，不要填 budgetSummary.overrunReason",
+			},
+		]);
+	});
+
 	it("統整兩次都超預算又沒理由時，請擁有者決定，未解決問題列出超支", async () => {
 		const { run } = runtime({ integrate: [withBudgetSummary(overBudget)] });
 
@@ -2712,7 +2728,7 @@ describe("預算摘要", () => {
 		]);
 	});
 
-	it("上限低於行程逐筆金額（時間軸與交通）的加總時視為統整問題，只加總與預算同幣別的項目", async () => {
+	it("上限低於行程逐筆金額（時間軸與交通）的加總時視為統整問題，不同幣別的項目另外回報成問題、不算進加總", async () => {
 		const provenance: Itinerary["practicalInfo"][number]["provenance"] = {
 			status: "inferred",
 			sources: [],
@@ -2886,5 +2902,16 @@ describe("預算摘要", () => {
 		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
 		expect(prompt).toContain("上限減預算");
 		expect(prompt).toContain("範圍照");
+	});
+
+	it("統整員提示詞要求機票與住宿金額只記在 getThere 機票或住宿項目，不記在其他項目的 cost", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain(
+			"機票與住宿金額只能記在 getThere（mode flight）或 kind lodging 的項目，不要記在其他項目的 cost",
+		);
 	});
 });

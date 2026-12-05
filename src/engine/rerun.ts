@@ -8,7 +8,7 @@ import type {
 	ResearchTarget,
 } from "./research-review.js";
 
-/** 只重跑部分項目、其餘沿用上次通過結果的計畫；修正假設與接續卡住的規劃共用。 */
+/** 只重跑部分項目、其餘沿用上次通過結果的計畫；修正假設、接續卡住的規劃與統整退回重查共用。 */
 export interface RerunPlan {
 	targets: ResearchTarget[];
 	/** 上次全部通過的項目；重跑項目依賴、但不重跑的項目，其結果取自這裡給被依賴者看。 */

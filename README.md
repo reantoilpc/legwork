@@ -135,7 +135,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 - 由程式保證：
   - 任何一條需求的逐條檢查沒達成，就不能通過。
   - 查不到與補充建議一定出現在行程資料：統整員沒合併的審核假設由程式補進 `itinerary.assumptions`，補充建議由程式加進行前待辦；統整員的行前待辦用到補充建議的 id 時，視為統整問題再統整一次。
-  - 預算摘要與需求清單的預算比對：缺預算摘要、上限的本國幣別與預算幣別不同、上限超過 `budget.amount` 卻沒有 `overrunReason`、上限低於行程逐筆 `cost`（時間表與交通，只加總與預算同幣別的；住宿的 `cost` 與機票的 `getThere.cost` 不加總，因為預算通常不含）加總、逐筆金額的本國幣別不是預算幣別，都視為統整問題再統整一次。預算摘要的範圍照 `budget.covers`；行程資料沒有預算數字，所以統整員要在 `overrunReason` 寫明超出多少（上限減預算，附幣別）與理由。超支但有理由仍是 ready，規劃回報與網站首頁會顯示超支理由（#23）。
+  - 預算摘要與需求清單的預算比對：缺預算摘要、上限的本國幣別與預算幣別不同、上限超過 `budget.amount` 卻沒有 `overrunReason`、上限沒超過預算卻填了 `overrunReason`、上限低於行程逐筆 `cost`（時間表與交通，只加總與預算同幣別的；kind `lodging` 項目的 `cost` 與機票（`getThere.mode` 為 `flight`）的 `getThere.cost` 不加總，因為預算通常不含）加總、逐筆金額的本國幣別不是預算幣別，都視為統整問題再統整一次。程式分不出機票或住宿記在哪個項目，所以統整員提示詞要求機票與住宿金額只記在 `getThere`（`mode` 為 `flight`）或 kind `lodging` 的項目；若記在其他項目的 `cost`（例如 kind `transit` 的航班項目）仍會被加總，下限檢查可能誤報，只能靠抽查發現。預算摘要的範圍照 `budget.covers`；行程資料沒有預算數字，所以統整員要在 `overrunReason` 寫明超出多少（上限減預算，附幣別）與理由。超支但有理由仍是 ready，規劃回報與網站首頁會顯示超支理由；網站首頁的估計花費依 `Money` 規則本國幣別與當地幣別並列、附匯率日期（#23）。
   - 規劃結果的假設是否含查不到的資訊，依來源判斷（`unobtainable`），不看統整員改寫後的文字。
 - 只靠 prompt：
   - 「依賴假設的資訊不論在每天行程、實用資訊的預算或其他地方，都要填 `assumptionIds`、標為待確認（`unconfirmed`）並在 `note` 說明，不可標 `inferred`」（#58、#87）。契約只擋得住「填了 `assumptionIds` 卻沒標待確認」，擋不住統整員乾脆不填 `assumptionIds`，只能靠抽查規劃結果發現。
@@ -197,7 +197,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 
 - 規劃卡住（ready 以外的結果）時只寫 `requirements.json` 與 `plan-result.json` 並 commit，訊息標明「規劃卡住，等擁有者回答」；不寫 `itinerary.json`，網站不會發布半成品；已有上一版 ready 行程的旅行再規劃卡住時保留舊的 `itinerary.json`，網站維持上一版完整行程，並告訴擁有者「網站上仍是上一版行程，新的規劃卡住等你回答」。擁有者回答後，skill 把答案整理成需求、重新確認，再以 `resume` 接續，只重跑卡住與受影響的項目。
 
-- 套件放在 skill 目錄的 `packs/travel.json`，有「景點與時段」（`sights`）與「交通」（`transport`，依賴 `sights`）兩個研究項目：交通在景點通過後查住宿與景點之間、景點之間的路線與時間、無階梯動線、計程車備案、交通票券與往返機場，景點的交通與時間改由交通項目負責；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- 套件放在 skill 目錄的 `packs/travel.json`，有「景點與時段」（`sights`）與「交通」（`transport`，依賴 `sights`）兩個研究項目：交通在景點通過後查住宿與景點之間、景點之間的路線與時間、交通票券與往返機場；需求有提到時（例如推嬰兒車、行動不便）才查無階梯動線，需求寫了查不到時的退路（例如改搭計程車）才查退路的車程與車資，景點的交通與時間改由交通項目負責；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
 - 開始前檢查也會確認寫檔腳本存在、`.claude/settings.json` 放行該腳本。
 - 開始前檢查會確認資料 repo 有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`。
 - Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。

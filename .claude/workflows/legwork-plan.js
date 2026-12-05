@@ -7804,10 +7804,7 @@ ${formatIssueList(issues)}`);
       );
       const retried = retryPlan(correctedInput, items, review.retries);
       const rerun = await session.research(retried.targets, retried.previous);
-      const merged = items.map(
-        (passed) => rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed
-      );
-      const summary = session.summarize(merged);
+      const summary = session.summarize(retried.merge(rerun).items);
       if (summary.status !== "all-passed") return withStats(summary);
       items = summary.items;
     }
@@ -7967,9 +7964,15 @@ ${formatIssueList(issues)}`,
       ];
     }
     const problems = [];
-    if (high.amount > budget.amount && summary.overrunReason === void 0) {
+    const overrun = high.amount > budget.amount;
+    if (overrun && summary.overrunReason === void 0) {
       problems.push(
         `估計花費上限 ${high.amount} ${currency} 超過預算 ${budget.amount} ${currency}，要在 budgetSummary.overrunReason 說明理由或調降行程`
+      );
+    }
+    if (!overrun && summary.overrunReason !== void 0) {
+      problems.push(
+        `估計花費上限 ${high.amount} ${currency} 沒有超過預算 ${budget.amount} ${currency}，不要填 budgetSummary.overrunReason`
       );
     }
     const entries = itinerary.days.flatMap((day) => day.timeline);
@@ -8067,7 +8070,7 @@ ${assumptionLines}`,
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
-        `itinerary.budgetSummary 必填：整趟估計總花費的下限與上限（low、high，金額照 Money 規則雙幣別並附匯率日期，本國幣別要是預算幣別 ${input.requirements.budget.currency}）、includes（含哪些花費類別）與 basis（估算依據）。餐費也要估進去（用餐沒有逐筆金額時依餐廳價位推估），預算摘要的範圍照預算涵蓋範圍（${input.requirements.budget.covers}）；上限不得低於行程逐筆 cost 的加總（程式加總時不含住宿 cost 與機票 getThere.cost）。`,
+        `itinerary.budgetSummary 必填：整趟估計總花費的下限與上限（low、high，金額照 Money 規則雙幣別並附匯率日期，本國幣別要是預算幣別 ${input.requirements.budget.currency}）、includes（含哪些花費類別）與 basis（估算依據）。餐費也要估進去（用餐沒有逐筆金額時依餐廳價位推估），預算摘要的範圍照預算涵蓋範圍（${input.requirements.budget.covers}）；上限不得低於行程逐筆 cost 的加總（程式加總時不含 kind lodging 項目的 cost 與 getThere（mode flight）的 cost）。機票與住宿金額只能記在 getThere（mode flight）或 kind lodging 的項目，不要記在其他項目的 cost，否則會被算進加總。`,
         "估計上限超過預算時，在 budgetSummary.overrunReason 寫明超出多少（上限減預算，附幣別）與為什麼超支；沒超過就不要填。"
       ].join("\n"),
       [
