@@ -6464,10 +6464,9 @@ function reportDependencyProblems(items, ctx) {
       duplicateMessage("依賴項目")
     );
   });
-  reportCycle(items, ctx);
+  reportCycle(items, ids, ctx);
 }
-function reportCycle(items, ctx) {
-  const ids = new Set(items.map((item) => item.id));
+function reportCycle(items, ids, ctx) {
   const edges = items.map(
     (item) => (item.dependsOn ?? []).filter((d) => ids.has(d) && d !== item.id)
   );

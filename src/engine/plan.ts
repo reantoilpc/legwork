@@ -13,7 +13,7 @@ import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
-import { withDependents } from "./dependencies.js";
+import { planRerun, type RerunPlan } from "./rerun.js";
 import {
 	AgentLimitReached,
 	defaultLimits,
@@ -124,7 +124,7 @@ export async function runPlan(
 	async function researchAll() {
 		if (!rerunPlan) return session.research(session.allItems());
 		const merged = rerunPlan.merge(
-			await session.research(rerunPlan.targets, rerunPlan.settled),
+			await session.research(rerunPlan.targets, rerunPlan.previous),
 		);
 		session.ledger.markReused(merged.reused);
 		return merged.items;
@@ -207,10 +207,8 @@ export async function runPlan(
 		runtime.log(
 			`第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`,
 		);
-		const rerun = await session.research(
-			retryTargets(correctedInput, items, review.retries),
-			items,
-		);
+		const retried = retryPlan(correctedInput, items, review.retries);
+		const rerun = await session.research(retried.targets, retried.previous);
 		const merged = items.map(
 			(passed): ItemOutcome =>
 				rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed,
@@ -524,18 +522,18 @@ function uncoveredProblem(requirement: Requirement): string {
 	return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
 }
 
-function retryTargets(
+function retryPlan(
 	input: PlanInput,
 	items: PassedItem[],
 	retries: Map<string, string[]>,
-): ResearchTarget[] {
+): RerunPlan {
 	const targets = input.pack.items.flatMap((item): ResearchTarget[] => {
 		const problems = retries.get(item.id);
 		const passed = items.find((outcome) => outcome.itemId === item.id);
 		if (!problems || !passed) return [];
 		return [{ item, problems, prior: passed.research }];
 	});
-	return withDependents(input.pack, targets, items);
+	return planRerun(input.pack, targets, items);
 }
 
 function integrationPrompt(

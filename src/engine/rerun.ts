@@ -1,6 +1,7 @@
 import { duplicateMessage } from "../contracts/common.js";
 import { type ContractIssue, formatIssueList } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
+import { withDependents } from "./dependencies.js";
 import type {
 	ItemOutcome,
 	PassedItem,
@@ -10,14 +11,27 @@ import type {
 /** 只重跑部分項目、其餘沿用上次通過結果的計畫；修正假設與接續卡住的規劃共用。 */
 export interface RerunPlan {
 	targets: ResearchTarget[];
-	/** 不重跑、但被重跑項目依賴的項目，其通過結果要給被依賴者看。 */
-	settled: PassedItem[];
+	/** 上次全部通過的項目；重跑項目依賴、但不重跑的項目，其結果取自這裡給被依賴者看。 */
+	previous: PassedItem[];
 	/** 依 pack 項目順序，把重跑結果放回上次結果的對應位置；reused 是沿用上次結果的項目。 */
 	merge(rerun: ItemOutcome[]): { items: ItemOutcome[]; reused: string[] };
 }
 
+/** 依賴重跑項目的項目要連帶重跑，所以 targets 以 withDependents 展開後才放進計畫。 */
+export function planRerun(
+	pack: PackDefinition,
+	targets: ResearchTarget[],
+	previous: PassedItem[],
+): RerunPlan {
+	return {
+		targets: withDependents(pack, targets, previous),
+		previous,
+		merge: (rerun) => mergeRerun(pack, previous, rerun),
+	};
+}
+
 /** 依 pack 項目順序，有重跑結果就用重跑的，否則沿用上次通過的結果。 */
-export function mergeRerun(
+function mergeRerun(
 	pack: PackDefinition,
 	previousItems: PassedItem[],
 	rerun: ItemOutcome[],

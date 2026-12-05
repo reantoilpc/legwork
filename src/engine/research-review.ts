@@ -12,6 +12,7 @@ import type {
 } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import { findItem, titleList } from "./pack-items.js";
 import { roles } from "./roles.js";
 import { type Dispatch, DispatchLedger } from "./stats.js";
 
@@ -207,18 +208,18 @@ export class ResearchSession {
 
 	/**
 	 * 依賴排序後逐層平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。
-	 * targets 之外被依賴的項目，其通過結果取自 settled。
+	 * targets 之外被依賴的項目，其通過結果取自 previous（上次全部通過的項目）。
 	 */
 	async research(
 		targets: ResearchTarget[],
-		settled: PassedItem[] = [],
+		previous: PassedItem[] = [],
 	): Promise<ItemOutcome[]> {
 		const { runtime, input, limits } = this;
 		const outcomes = new Map<string, ItemOutcome>();
 		const dependencyOutcome = (itemId: string): ItemOutcome => {
 			const outcome =
 				outcomes.get(itemId) ??
-				settled.find((passed) => passed.itemId === itemId);
+				previous.find((passed) => passed.itemId === itemId);
 			if (!outcome) {
 				throw new Error(`依賴的研究項目「${itemId}」沒有研究結果`);
 			}
@@ -227,9 +228,7 @@ export class ResearchSession {
 		const dependencyResearch = (item: ResearchItem): DependencyResearch[] =>
 			(item.dependsOn ?? []).flatMap((dependency) => {
 				const outcome = dependencyOutcome(dependency);
-				const dependencyItem = input.pack.items.find(
-					({ id }) => id === dependency,
-				);
+				const dependencyItem = findItem(input.pack, dependency);
 				return outcome.status === "passed" && dependencyItem
 					? [{ item: dependencyItem, research: outcome.research }]
 					: [];
@@ -247,10 +246,6 @@ export class ResearchSession {
 					lastAttempt: noAttempt(),
 				};
 			}
-			const titles = failed.map(
-				({ itemId }) =>
-					`「${input.pack.items.find(({ id }) => id === itemId)?.title ?? itemId}」`,
-			);
 			return {
 				itemId: item.id,
 				status: "stuck",
@@ -258,7 +253,12 @@ export class ResearchSession {
 				rounds: 0,
 				lastAttempt: noAttempt(),
 				questions: [],
-				problems: [`依賴的項目${titles.join("、")}沒有通過審核，尚未研究`],
+				problems: [
+					`依賴的項目${titleList(
+						input.pack,
+						failed.map(({ itemId }) => itemId),
+					)}沒有通過審核，尚未研究`,
+				],
 			};
 		};
 		// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
@@ -418,7 +418,6 @@ export class ResearchSession {
 				if (outcome) blocked.set(target, outcome);
 			}
 			const runnable = ready.filter((target) => !blocked.has(target));
-			// parallel 回 null 代表該項目的 thunk 丟出了例外
 			const results = await runtime.parallel(
 				runnable.map((target) => () => researchAndReview(target)),
 			);

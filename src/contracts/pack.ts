@@ -69,15 +69,15 @@ function reportDependencyProblems(
 			duplicateMessage("依賴項目"),
 		);
 	});
-	reportCycle(items, ctx);
+	reportCycle(items, ids, ctx);
 }
 
 /** 自我依賴與不存在的依賴已另外回報，這裡只看其餘依賴能否排出順序；每份套件只回報一次。 */
 function reportCycle(
 	items: readonly { id: string; dependsOn?: string[] | undefined }[],
+	ids: ReadonlySet<string>,
 	ctx: z.RefinementCtx,
 ): void {
-	const ids = new Set(items.map((item) => item.id));
 	const edges = items.map((item) =>
 		(item.dependsOn ?? []).filter((d) => ids.has(d) && d !== item.id),
 	);

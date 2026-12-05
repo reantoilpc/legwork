@@ -6,11 +6,10 @@ import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
-import { withDependents } from "./dependencies.js";
 import {
 	assertNoIssues,
-	mergeRerun,
 	passedItemIssues,
+	planRerun,
 	type RerunPlan,
 } from "./rerun.js";
 import {
@@ -145,6 +144,7 @@ export function planRevision(
 		return [{ item, problems, prior: previous.research }];
 	});
 	return {
+		...planRerun(pack, targets, revision.previous.items),
 		requirements: {
 			...requirements,
 			requirements: [
@@ -152,8 +152,5 @@ export function planRevision(
 				...rules.map(({ requirement }) => requirement),
 			],
 		},
-		targets: withDependents(pack, targets, revision.previous.items),
-		settled: revision.previous.items,
-		merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun),
 	};
 }

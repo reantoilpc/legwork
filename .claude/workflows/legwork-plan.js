@@ -6808,10 +6808,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         duplicateMessage("依賴項目")
       );
     });
-    reportCycle(items, ctx);
+    reportCycle(items, ids, ctx);
   }
-  function reportCycle(items, ctx) {
-    const ids = new Set(items.map((item) => item.id));
+  function reportCycle(items, ids, ctx) {
     const edges = items.map(
       (item) => (item.dependsOn ?? []).filter((d) => ids.has(d) && d !== item.id)
     );
@@ -6975,6 +6974,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return path.map(String).join(".");
   }
 
+  // src/engine/pack-items.ts
+  function findItem(pack, itemId) {
+    return pack.items.find(({ id }) => id === itemId);
+  }
+  function titleList(pack, itemIds) {
+    return itemIds.map((itemId) => `「${findItem(pack, itemId)?.title ?? itemId}」`).join("、");
+  }
+
   // src/engine/roles.ts
   var roles = {
     research: { agentType: "legwork-researcher" },
@@ -7118,13 +7125,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     /**
      * 依賴排序後逐層平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。
-     * targets 之外被依賴的項目，其通過結果取自 settled。
+     * targets 之外被依賴的項目，其通過結果取自 previous（上次全部通過的項目）。
      */
-    async research(targets, settled = []) {
+    async research(targets, previous = []) {
       const { runtime, input, limits } = this;
       const outcomes = /* @__PURE__ */ new Map();
       const dependencyOutcome = (itemId) => {
-        const outcome = outcomes.get(itemId) ?? settled.find((passed) => passed.itemId === itemId);
+        const outcome = outcomes.get(itemId) ?? previous.find((passed) => passed.itemId === itemId);
         if (!outcome) {
           throw new Error(`依賴的研究項目「${itemId}」沒有研究結果`);
         }
@@ -7132,9 +7139,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       };
       const dependencyResearch = (item) => (item.dependsOn ?? []).flatMap((dependency) => {
         const outcome = dependencyOutcome(dependency);
-        const dependencyItem = input.pack.items.find(
-          ({ id }) => id === dependency
-        );
+        const dependencyItem = findItem(input.pack, dependency);
         return outcome.status === "passed" && dependencyItem ? [{ item: dependencyItem, research: outcome.research }] : [];
       });
       const blockedBy = (item) => {
@@ -7147,9 +7152,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             lastAttempt: noAttempt()
           };
         }
-        const titles = failed.map(
-          ({ itemId }) => `「${input.pack.items.find(({ id }) => id === itemId)?.title ?? itemId}」`
-        );
         return {
           itemId: item.id,
           status: "stuck",
@@ -7157,7 +7159,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           rounds: 0,
           lastAttempt: noAttempt(),
           questions: [],
-          problems: [`依賴的項目${titles.join("、")}沒有通過審核，尚未研究`]
+          problems: [
+            `依賴的項目${titleList(
+              input.pack,
+              failed.map(({ itemId }) => itemId)
+            )}沒有通過審核，尚未研究`
+          ]
         };
       };
       const researchAndReview = async ({
@@ -7460,7 +7467,7 @@ ${JSON.stringify(research)}`,
 
   // src/engine/dependencies.ts
   function transitiveDependencies(pack, itemId, seen = /* @__PURE__ */ new Set()) {
-    const item = pack.items.find(({ id }) => id === itemId);
+    const item = findItem(pack, itemId);
     for (const dependency of item?.dependsOn ?? []) {
       if (seen.has(dependency)) continue;
       seen.add(dependency);
@@ -7470,25 +7477,21 @@ ${JSON.stringify(research)}`,
   }
   function withDependents(pack, targets, previousItems) {
     const byId = new Map(targets.map((target) => [target.item.id, target]));
-    const titles = new Map(pack.items.map(({ id, title }) => [id, title]));
-    return pack.items.flatMap(({ id }) => {
-      const upstream = [...transitiveDependencies(pack, id)].filter(
+    return pack.items.flatMap((item) => {
+      const upstream = [...transitiveDependencies(pack, item.id)].filter(
         (dependency) => byId.has(dependency)
       );
-      const own2 = byId.get(id);
+      const own2 = byId.get(item.id);
       if (upstream.length === 0) return own2 ? [own2] : [];
-      const item = pack.items.find((candidate) => candidate.id === id);
-      const previous = previousItems.find(({ itemId }) => itemId === id);
-      if (!item) return [];
+      const previous = previousItems.find(({ itemId }) => itemId === item.id);
       const base = own2 ?? (previous ? { item, problems: [], prior: previous.research } : freshTarget(item));
       if (!base.prior) return [base];
-      const names = upstream.map((dependency) => `「${titles.get(dependency)}」`);
       return [
         {
           ...base,
           problems: [
             ...base.problems,
-            `依賴的項目${names.join("、")}重新研究了，請依它的新研究結果重新確認`
+            `依賴的項目${titleList(pack, upstream)}重新研究了，請依它的新研究結果重新確認`
           ]
         }
       ];
@@ -7496,6 +7499,13 @@ ${JSON.stringify(research)}`,
   }
 
   // src/engine/rerun.ts
+  function planRerun(pack, targets, previous) {
+    return {
+      targets: withDependents(pack, targets, previous),
+      previous,
+      merge: (rerun) => mergeRerun(pack, previous, rerun)
+    };
+  }
   function mergeRerun(pack, previousItems, rerun) {
     const reused = [];
     const items = pack.items.flatMap((item) => {
@@ -7570,8 +7580,8 @@ ${formatIssueList(issues)}`);
         }
       ];
     });
-    const targets = withDependents(pack, changedTargets, resume.items);
-    const rerun = new Set(targets.map(({ item }) => item.id));
+    const plan = planRerun(pack, changedTargets, resume.items);
+    const rerun = new Set(plan.targets.map(({ item }) => item.id));
     const stale = pack.items.flatMap((item) => {
       const previous = resume.items.find(({ itemId }) => itemId === item.id);
       if (!previous || rerun.has(item.id)) return [];
@@ -7581,14 +7591,7 @@ ${formatIssueList(issues)}`);
     if (stale.length > 0) {
       return { report: { status: "expired", stale }, plan: null };
     }
-    return {
-      report: { status: "resumed", rerun: [...rerun] },
-      plan: {
-        targets,
-        settled: resume.items,
-        merge: (results) => mergeRerun(pack, resume.items, results)
-      }
-    };
+    return { report: { status: "resumed", rerun: [...rerun] }, plan };
   }
   function changedRequirements(previous, current) {
     const before = new Map(previous.requirements.map((r) => [r.id, r]));
@@ -7684,16 +7687,14 @@ ${formatIssueList(issues)}`);
       return [{ item, problems, prior: previous.research }];
     });
     return {
+      ...planRerun(pack, targets, revision.previous.items),
       requirements: {
         ...requirements,
         requirements: [
           ...requirements.requirements,
           ...rules.map(({ requirement }) => requirement)
         ]
-      },
-      targets: withDependents(pack, targets, revision.previous.items),
-      settled: revision.previous.items,
-      merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun)
+      }
     };
   }
 
@@ -7723,7 +7724,7 @@ ${formatIssueList(issues)}`);
     async function researchAll() {
       if (!rerunPlan) return session.research(session.allItems());
       const merged = rerunPlan.merge(
-        await session.research(rerunPlan.targets, rerunPlan.settled)
+        await session.research(rerunPlan.targets, rerunPlan.previous)
       );
       session.ledger.markReused(merged.reused);
       return merged.items;
@@ -7801,10 +7802,8 @@ ${formatIssueList(issues)}`);
       runtime.log(
         `第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`
       );
-      const rerun = await session.research(
-        retryTargets(correctedInput, items, review.retries),
-        items
-      );
+      const retried = retryPlan(correctedInput, items, review.retries);
+      const rerun = await session.research(retried.targets, retried.previous);
       const merged = items.map(
         (passed) => rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed
       );
@@ -7973,9 +7972,26 @@ ${formatIssueList(issues)}`,
         `估計花費上限 ${high.amount} ${currency} 超過預算 ${budget.amount} ${currency}，要在 budgetSummary.overrunReason 說明理由或調降行程`
       );
     }
+    const entries = itinerary.days.flatMap((day) => day.timeline);
+    const costs = entries.flatMap((entry) => [
+      ...entry.kind === "lodging" ? [] : [{ id: entry.id, cost: entry.cost }],
+      ...entry.getThere?.mode === "flight" ? [] : [{ id: entry.id, cost: entry.getThere?.cost }]
+    ]);
+    const foreign = [
+      ...new Set(
+        costs.flatMap(
+          ({ id, cost }) => cost && cost.home.currency !== currency ? [`${id} 的本國幣別是 ${cost.home.currency}`] : []
+        )
+      )
+    ];
+    if (foreign.length > 0) {
+      problems.push(
+        `逐筆金額 ${foreign.join("、")}，不是預算幣別 ${currency}，無法與預算比對`
+      );
+    }
     const itemized = roundCents(
-      itinerary.days.flatMap((day) => day.timeline).flatMap((entry) => [entry.cost, entry.getThere?.cost]).reduce(
-        (total, cost) => cost?.home.currency === currency ? total + cost.home.amount : total,
+      costs.reduce(
+        (total, { cost }) => cost?.home.currency === currency ? total + cost.home.amount : total,
         0
       )
     );
@@ -8017,14 +8033,14 @@ ${formatIssueList(issues)}`,
   function uncoveredProblem(requirement) {
     return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
   }
-  function retryTargets(input, items, retries) {
+  function retryPlan(input, items, retries) {
     const targets = input.pack.items.flatMap((item) => {
       const problems = retries.get(item.id);
       const passed = items.find((outcome) => outcome.itemId === item.id);
       if (!problems || !passed) return [];
       return [{ item, problems, prior: passed.research }];
     });
-    return withDependents(input.pack, targets, items);
+    return planRerun(input.pack, targets, items);
   }
   function integrationPrompt(input, items, unresolved) {
     const requirementLines2 = input.requirements.requirements.map((r) => `- [${r.id}] ${r.text}（適用：${r.appliesTo.join("、")}）`).join("\n");
@@ -8051,8 +8067,8 @@ ${assumptionLines}`,
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
       [
-        `itinerary.budgetSummary 必填：整趟估計總花費的下限與上限（low、high，金額照 Money 規則雙幣別並附匯率日期，本國幣別要是預算幣別 ${input.requirements.budget.currency}）、includes（含哪些花費類別）與 basis（估算依據）。餐費也要估進去（用餐沒有逐筆金額時依餐廳價位推估），上限不得低於行程逐筆 cost 的加總。`,
-        "估計上限超過預算時，在 budgetSummary.overrunReason 說明為什麼超支；沒超過就不要填。"
+        `itinerary.budgetSummary 必填：整趟估計總花費的下限與上限（low、high，金額照 Money 規則雙幣別並附匯率日期，本國幣別要是預算幣別 ${input.requirements.budget.currency}）、includes（含哪些花費類別）與 basis（估算依據）。餐費也要估進去（用餐沒有逐筆金額時依餐廳價位推估），預算摘要的範圍照預算涵蓋範圍（${input.requirements.budget.covers}）；上限不得低於行程逐筆 cost 的加總（程式加總時不含住宿 cost 與機票 getThere.cost）。`,
+        "估計上限超過預算時，在 budgetSummary.overrunReason 寫明超出多少（上限減預算，附幣別）與為什麼超支；沒超過就不要填。"
       ].join("\n"),
       [
         "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
