@@ -86,7 +86,13 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		]) {
 			expect(rubric).toContain(keyword);
 		}
-		expect(rubric).toContain("沒有含轉乘等車、步行、帶小孩的速度與旺季緩衝");
+		expect(rubric).toContain(
+			"沒有含轉乘等車、步行與帶小孩的速度，旅行碰上旺季時沒有加上旺季緩衝",
+		);
+		expect(rubric).toContain(
+			"(1) 漏掉住宿與排定景點之間、景點之間或往返機場的路線",
+		);
+		expect(rubric).toContain("(6) 雨天備案的時段對不上它要取代的安排");
 		expect(rubric).toContain("最常見的 2～3 種");
 		expect(rubric).toContain("但符合 (1)～(6) 的仍不通過");
 		// 估算只限雨天備案：整份標準只能出現這一次，不能放寬到主要路線
