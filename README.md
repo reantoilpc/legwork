@@ -63,6 +63,7 @@ Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.cla
 - `revise` 與 `resume` 的上次項目都不能有套件以外或重複的 `itemId`；`revise` 另外要涵蓋全部項目。
 - 卡住時結果的 `items` 也保留已通過項目的完整結果，下次接續直接取用。
 - 每一種結果都帶 `requirements`：這次規劃實際用的需求清單（含修正假設時加入的更正需求），存檔後接續規劃的 `resume.requirements` 由它取得。
+- 行程的 `budgetSummary` 是整趟估計總花費：`low`、`high`（皆為 `Money`，雙幣別並附匯率日期，下限不得大於上限，兩者幣別要一致）、`includes`（含哪些類別，例如門票、交通、餐費）、`basis`（估算依據）與選填的 `overrunReason`（超支理由）。欄位在契約中可省略，舊行程仍可讀與建置網站；但新統整的結果由引擎要求必填。
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
@@ -129,9 +130,11 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 - 由程式保證：
   - 任何一條需求的逐條檢查沒達成，就不能通過。
   - 查不到與補充建議一定出現在行程資料：統整員沒合併的審核假設由程式補進 `itinerary.assumptions`，補充建議由程式加進行前待辦；統整員的行前待辦用到補充建議的 id 時，視為統整問題再統整一次。
+  - 預算摘要與需求清單的預算比對：缺預算摘要、上限的本國幣別與預算幣別不同、上限超過 `budget.amount` 卻沒有 `overrunReason`、上限低於行程逐筆 `cost`（時間表與交通，只加總與預算同幣別的）加總，都視為統整問題再統整一次。超支但有理由仍是 ready，規劃回報與網站首頁會顯示超支理由（#23）。
   - 規劃結果的假設是否含查不到的資訊，依來源判斷（`unobtainable`），不看統整員改寫後的文字。
 - 只靠 prompt：
   - 「依賴假設的資訊不論在每天行程、實用資訊的預算或其他地方，都要填 `assumptionIds`、標為待確認（`unconfirmed`）並在 `note` 說明，不可標 `inferred`」（#58、#87）。契約只擋得住「填了 `assumptionIds` 卻沒標待確認」，擋不住統整員乾脆不填 `assumptionIds`，只能靠抽查規劃結果發現。
+  - 「預算摘要要把餐費估進去」（#23）。程式只能檢查上限與預算、逐筆金額的關係，無法判斷餐費有沒有估進去，只能靠 `includes` 與抽查規劃結果發現。
   - 「需求可有不同解讀時，審核員照字面與擁有者原意判斷，分不清楚就寫進 `questionsForOwner`」（#86）。程式無法判讀需求文字，只能靠抽查審核結果發現選了寬鬆解讀。
   - 「需求可有不同解讀時，統整員照較嚴格的解讀安排並在 provenance `note` 註明」（#86）。程式無法判讀需求文字，只能靠抽查規劃結果發現沒註明或選了寬鬆解讀。
   - 「違反需求的問題只能歸為阻擋」。程式無法判讀問題文字，只能透過「需求逐條檢查要達成」間接擋住，也就是審核員必須同時把相關需求標為達成並附上依據，才可能把違反需求的問題錯放到查不到或補充建議。各級條數記在統計的 `issues`，供抽查時找出這種情況。
