@@ -86,6 +86,11 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		]) {
 			expect(rubric).toContain(keyword);
 		}
+		expect(rubric).toContain("沒有含轉乘等車、步行、帶小孩的速度與旺季緩衝");
+		expect(rubric).toContain("最常見的 2～3 種");
+		expect(rubric).toContain("但符合 (1)～(6) 的仍不通過");
+		// 估算只限雨天備案：整份標準只能出現這一次，不能放寬到主要路線
+		expect(rubric.split("距離和平均車速估算")).toHaveLength(2);
 		expect(rubric).not.toContain("漏掉任何一段都不通過");
 		expect(rubric).not.toContain("估得比來源短就不通過");
 	});
