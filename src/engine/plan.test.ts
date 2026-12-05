@@ -2770,8 +2770,93 @@ describe("預算摘要", () => {
 
 		const result = expectStatus(await run(), "needs-owner-decision");
 
-		expect(result.unresolved.map((u) => u.problem)).toEqual([
+		expect(result.unresolved.map((u) => u.problem)).toContain(
 			"估計花費上限 34999 TWD 低於行程逐筆金額加總 35000 TWD",
+		);
+	});
+
+	it("住宿與機票的金額不算進逐筆加總，因為預算通常不含這兩項", async () => {
+		const provenance: Itinerary["practicalInfo"][number]["provenance"] = {
+			status: "inferred",
+			sources: [],
+		};
+		const days: Itinerary["days"] = [
+			{
+				date: "2027-03-28",
+				timeline: [
+					{
+						id: "d1-flight",
+						start: "07:00",
+						kind: "sight",
+						title: "抵達",
+						getThere: {
+							mode: "flight",
+							summary: "班機",
+							durationMinutes: 180,
+							cost: money(40000),
+						},
+						provenance,
+					},
+					{
+						id: "d1-hotel",
+						start: "15:00",
+						kind: "lodging",
+						title: "飯店",
+						cost: money(50000),
+						provenance,
+					},
+					{
+						id: "d1-zoo",
+						start: "09:00",
+						kind: "sight",
+						title: "動物園",
+						cost: money(1000),
+						getThere: {
+							mode: "train",
+							summary: "電車",
+							durationMinutes: 20,
+							cost: money(500),
+						},
+						provenance,
+					},
+				],
+			},
+		];
+		const { run } = runtime({
+			integrate: [withBudgetSummary({ low: money(1200), high: money(1500) }, days)],
+		});
+
+		expectStatus(await run(), "ready");
+	});
+
+	it("逐筆金額的本國幣別不是預算幣別時回報成統整問題，不默默跳過", async () => {
+		const days: Itinerary["days"] = [
+			{
+				date: "2027-03-28",
+				timeline: [
+					{
+						id: "d1-lunch",
+						start: "12:00",
+						kind: "meal",
+						title: "午餐",
+						cost: money(10000, "USD"),
+						provenance: { status: "inferred", sources: [] },
+					},
+				],
+			},
+		];
+		const { run } = runtime({
+			integrate: [withBudgetSummary({}, days)],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved).toEqual([
+			{
+				itemId: "*",
+				problem:
+					"逐筆金額 d1-lunch 的本國幣別是 USD，不是預算幣別 TWD，無法與預算比對",
+			},
 		]);
 	});
 
@@ -2807,5 +2892,15 @@ describe("預算摘要", () => {
 		expect(prompt).toContain("itinerary.budgetSummary");
 		expect(prompt).toContain("餐費也要估進去");
 		expect(prompt).toContain("overrunReason");
+	});
+
+	it("統整員提示詞要求超支理由寫明超出多少，預算摘要範圍照 budget.covers", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("上限減預算");
+		expect(prompt).toContain("範圍照");
 	});
 });
