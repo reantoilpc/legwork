@@ -12,7 +12,7 @@ import type {
 } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
-import { findItem, titleList } from "./pack-items.js";
+import { findItem, type ResearchItem, titleList } from "./pack-items.js";
 import { roles } from "./roles.js";
 import { type Dispatch, DispatchLedger } from "./stats.js";
 
@@ -48,8 +48,6 @@ export interface ResearchReviewInput {
 	now: string;
 	limits?: Partial<Limits>;
 }
-
-type ResearchItem = PackDefinition["items"][number];
 
 /** 審核員的補充建議；id 為 `${itemId}-s${n}`，n 從 1 起，會成為行前待辦的 id。 */
 export type ReviewSuggestion = Assumption;

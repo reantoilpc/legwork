@@ -2035,13 +2035,20 @@ describe("規劃統計", () => {
 			readFileSync(
 				join(
 					import.meta.dirname,
-					"../../fixtures/contracts/itinerary/valid/with-budget-summary.json",
+					"../../fixtures/contracts/itinerary/valid/tokyo-family.json",
 				),
 				"utf8",
 			),
 		) as Itinerary;
 		const { run } = runtime({
-			integrate: [integration({ itinerary: tokyoFamily })],
+			integrate: [
+				integration({
+					itinerary: {
+						...tokyoFamily,
+						budgetSummary: itinerary.budgetSummary,
+					},
+				}),
+			],
 		});
 
 		const result = expectStatus(await run(), "ready");

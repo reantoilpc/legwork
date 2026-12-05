@@ -166,7 +166,9 @@ describe("行程網站首頁的預算摘要", () => {
 			indexHtml(loadItinerary("budget-overrun-with-reason.json")),
 		);
 
-		expect(text).toContain("超支理由：住宿旺季漲價");
+		expect(text).toContain(
+			"超支理由：上限超出預算 8,000 TWD，因為住宿旺季漲價",
+		);
 	});
 
 	it("舊行程沒有預算摘要時不顯示、也不出錯", () => {

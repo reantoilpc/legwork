@@ -1,6 +1,6 @@
 import type { PackDefinition } from "../contracts/pack.js";
 
-type ResearchItem = PackDefinition["items"][number];
+export type ResearchItem = PackDefinition["items"][number];
 
 export function findItem(
 	pack: PackDefinition,
