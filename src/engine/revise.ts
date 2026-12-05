@@ -8,11 +8,15 @@ import type {
 } from "../contracts/requirements.js";
 import {
 	assertNoIssues,
-	mergeRerun,
 	passedItemIssues,
+	planRerun,
 	type RerunPlan,
 } from "./rerun.js";
-import type { PassedItem, ResearchTarget } from "./research-review.js";
+import {
+	freshTarget,
+	type PassedItem,
+	type ResearchTarget,
+} from "./research-review.js";
 
 export interface AssumptionCorrection {
 	assumptionId: string;
@@ -73,14 +77,6 @@ export function revisionIssues(
 	issues.push(
 		...passedItemIssues(pack, revision.previous.items, "revise.previous.items"),
 	);
-	const previousIds = new Set(revision.previous.items.map((i) => i.itemId));
-	const missing = pack.items.filter((item) => !previousIds.has(item.id));
-	if (missing.length > 0) {
-		issues.push({
-			path: "revise.previous.items",
-			message: `缺少這些研究項目的上次結果：${missing.map((item) => item.id).join("、")}`,
-		});
-	}
 	return issues;
 }
 
@@ -135,6 +131,7 @@ export function planRevision(
 	revision: Revision,
 ): RevisionPlan {
 	const rules = correctionRules(requirements, revision);
+	// 套件新增的項目在上次結果裡沒有，當成新項目從頭研究，而不是拒絕修改
 	const targets = pack.items.flatMap((item): ResearchTarget[] => {
 		const problems = rules
 			.filter(({ requirement }) => requirement.appliesTo.includes(item.id))
@@ -142,10 +139,12 @@ export function planRevision(
 		const previous = revision.previous.items.find(
 			({ itemId }) => itemId === item.id,
 		);
-		if (problems.length === 0 || !previous) return [];
+		if (!previous) return [freshTarget(item)];
+		if (problems.length === 0) return [];
 		return [{ item, problems, prior: previous.research }];
 	});
 	return {
+		...planRerun(pack, targets, revision.previous.items),
 		requirements: {
 			...requirements,
 			requirements: [
@@ -153,7 +152,5 @@ export function planRevision(
 				...rules.map(({ requirement }) => requirement),
 			],
 		},
-		targets,
-		merge: (rerun) => mergeRerun(pack, revision.previous.items, rerun),
 	};
 }

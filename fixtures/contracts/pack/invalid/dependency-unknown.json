@@ -1,0 +1,31 @@
+{
+	"reason": "依賴的項目必須是套件裡存在的研究項目",
+	"expectedIssuePath": "items.1.dependsOn.0",
+	"document": {
+		"id": "travel",
+		"title": "旅行",
+		"intakeQuestions": [
+			{
+				"id": "party",
+				"text": "同行有幾位大人？小孩幾歲？"
+			}
+		],
+		"items": [
+			{
+				"id": "sights",
+				"title": "sights",
+				"researchBrief": "查",
+				"rubric": "附來源"
+			},
+			{
+				"id": "transport",
+				"title": "transport",
+				"researchBrief": "查",
+				"rubric": "附來源",
+				"dependsOn": ["nowhere"]
+			}
+		],
+		"integratorRubric": "檢查時間衝突",
+		"outputFormat": "itinerary"
+	}
+}

@@ -67,6 +67,43 @@ const Money = z
 		}
 	});
 
+/** 整趟估計總花費的區間，含餐費；引擎拿上限與需求清單的預算比較。 */
+const BudgetSummary = z
+	.strictObject({
+		low: Money,
+		high: Money,
+		/** 估算包含的花費類別，例如門票、交通、餐費。 */
+		includes: z.array(NonEmptyText).min(1),
+		basis: NonEmptyText,
+		/** 估計上限超過預算時說明為什麼超支。 */
+		overrunReason: NonEmptyText.optional(),
+	})
+	.superRefine((summary, ctx) => {
+		const { low, high } = summary;
+		if (low.local.currency !== high.local.currency) {
+			ctx.addIssue({
+				code: "custom",
+				message: "下限與上限的當地幣別要相同",
+				path: ["high", "local", "currency"],
+			});
+		}
+		if (low.home.currency !== high.home.currency) {
+			ctx.addIssue({
+				code: "custom",
+				message: "下限與上限的本國幣別要相同",
+				path: ["high", "home", "currency"],
+			});
+			return;
+		}
+		if (low.home.amount > high.home.amount) {
+			ctx.addIssue({
+				code: "custom",
+				message: "估計花費的下限不得大於上限",
+				path: ["high", "home", "amount"],
+			});
+		}
+	});
+
 const BookingSource = z.strictObject({ bookingId: Id });
 
 const Provenance = z
@@ -275,6 +312,8 @@ export const Itinerary = z
 		bookings: z.array(Booking),
 		todos: z.array(Todo),
 		days: z.array(Day).min(1),
+		/** 舊行程沒有這個欄位；新統整的結果由引擎要求必填。 */
+		budgetSummary: BudgetSummary.optional(),
 		assumptions: z.array(Assumption).optional(),
 	})
 	.superRefine((itinerary, ctx) => {

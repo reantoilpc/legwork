@@ -12,6 +12,7 @@ import type {
 } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import { findItem, type ResearchItem, titleList } from "./pack-items.js";
 import { roles } from "./roles.js";
 import { type Dispatch, DispatchLedger } from "./stats.js";
 
@@ -48,8 +49,6 @@ export interface ResearchReviewInput {
 	limits?: Partial<Limits>;
 }
 
-type ResearchItem = PackDefinition["items"][number];
-
 /** 審核員的補充建議；id 為 `${itemId}-s${n}`，n 從 1 起，會成為行前待辦的 id。 */
 export type ReviewSuggestion = Assumption;
 
@@ -78,12 +77,14 @@ export interface LastAttempt {
  * - `max-rounds`：輪數用完仍沒通過。
  * - `owner-questions-only`：只剩要問擁有者的問題，重查解決不了。
  * - `aborted`：研究流程異常中止。
+ * - `dependency-not-passed`：依賴的項目沒有通過審核，這個項目沒有研究。
  */
 export type StopReason =
 	| "no-progress"
 	| "max-rounds"
 	| "owner-questions-only"
-	| "aborted";
+	| "aborted"
+	| "dependency-not-passed";
 
 /** 失敗原因是流程狀況，擁有者答不了，所以和要問擁有者的問題分開。 */
 export interface StuckReport {
@@ -203,9 +204,61 @@ export class ResearchSession {
 		};
 	}
 
-	/** 平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。 */
-	async research(targets: ResearchTarget[]): Promise<ItemOutcome[]> {
+	/**
+	 * 依賴排序後逐層平行跑各項目的研究與審核迴圈，回傳順序與 targets 相同。
+	 * targets 之外被依賴的項目，其通過結果取自 previous（上次全部通過的項目）。
+	 */
+	async research(
+		targets: ResearchTarget[],
+		previous: PassedItem[] = [],
+	): Promise<ItemOutcome[]> {
 		const { runtime, input, limits } = this;
+		const outcomes = new Map<string, ItemOutcome>();
+		const dependencyOutcome = (itemId: string): ItemOutcome => {
+			const outcome =
+				outcomes.get(itemId) ??
+				previous.find((passed) => passed.itemId === itemId);
+			if (!outcome) {
+				throw new Error(`依賴的研究項目「${itemId}」沒有研究結果`);
+			}
+			return outcome;
+		};
+		const dependencyResearch = (item: ResearchItem): DependencyResearch[] =>
+			(item.dependsOn ?? []).flatMap((dependency) => {
+				const outcome = dependencyOutcome(dependency);
+				const dependencyItem = findItem(input.pack, dependency);
+				return outcome.status === "passed" && dependencyItem
+					? [{ item: dependencyItem, research: outcome.research }]
+					: [];
+			});
+		/** 依賴沒通過就不研究；有項目被中斷以中斷論，其餘算卡住。 */
+		const blockedBy = (item: ResearchItem): ItemOutcome | null => {
+			const failed = (item.dependsOn ?? [])
+				.map(dependencyOutcome)
+				.filter((outcome) => outcome.status !== "passed");
+			if (failed.length === 0) return null;
+			if (failed.some((outcome) => outcome.status === "interrupted")) {
+				return {
+					itemId: item.id,
+					status: "interrupted",
+					lastAttempt: noAttempt(),
+				};
+			}
+			return {
+				itemId: item.id,
+				status: "stuck",
+				stopReason: "dependency-not-passed",
+				rounds: 0,
+				lastAttempt: noAttempt(),
+				questions: [],
+				problems: [
+					`依賴的項目${titleList(
+						input.pack,
+						failed.map(({ itemId }) => itemId),
+					)}沒有通過審核，尚未研究`,
+				],
+			};
+		};
 		// parallel 會把例外吞成 null，所以撞到上限必須在項目內攔下，null 才只代表其他失敗
 		const researchAndReview = async ({
 			item,
@@ -213,6 +266,7 @@ export class ResearchSession {
 			prior,
 		}: ResearchTarget): Promise<ItemOutcome> => {
 			const requirements = applicableRequirements(input.requirements, item);
+			const dependencies = dependencyResearch(item);
 			let last: LastAttempt = { research: prior, verdict: null };
 			let problems = initialProblems;
 			// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
@@ -238,6 +292,7 @@ export class ResearchSession {
 								requirements,
 								last.research,
 								problems,
+								dependencies,
 							),
 							{
 								label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -258,7 +313,7 @@ export class ResearchSession {
 
 					const reviewed = validateVerdict(
 						await callAgentThisRound(
-							reviewPrompt(item, requirements, research),
+							reviewPrompt(item, requirements, research, dependencies),
 							{
 								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 								phase: "Research",
@@ -341,21 +396,50 @@ export class ResearchSession {
 			}
 		};
 
-		const outcomes = await runtime.parallel(
-			targets.map((target) => () => researchAndReview(target)),
-		);
-		return targets.map(
-			({ item }, index): ItemOutcome =>
-				outcomes[index] ?? {
-					itemId: item.id,
-					status: "stuck",
-					stopReason: "aborted",
-					rounds: 0,
-					lastAttempt: noAttempt(),
-					questions: [],
-					problems: ["研究流程異常中止，請重新規劃這個項目"],
-				},
-		);
+		let waiting = targets;
+		while (waiting.length > 0) {
+			const inTargets = new Set(waiting.map(({ item }) => item.id));
+			const ready = waiting.filter(({ item }) =>
+				(item.dependsOn ?? []).every(
+					(dependency) => !inTargets.has(dependency),
+				),
+			);
+			if (ready.length === 0) {
+				throw new Error(
+					`研究項目的依賴無法排出順序：${waiting.map(({ item }) => item.id).join("、")}`,
+				);
+			}
+			waiting = waiting.filter((target) => !ready.includes(target));
+			const blocked = new Map<ResearchTarget, ItemOutcome>();
+			for (const target of ready) {
+				const outcome = blockedBy(target.item);
+				if (outcome) blocked.set(target, outcome);
+			}
+			const runnable = ready.filter((target) => !blocked.has(target));
+			const results = await runtime.parallel(
+				runnable.map((target) => () => researchAndReview(target)),
+			);
+			runnable.forEach(({ item }, index) => {
+				outcomes.set(
+					item.id,
+					results[index] ?? {
+						itemId: item.id,
+						status: "stuck",
+						stopReason: "aborted",
+						rounds: 0,
+						lastAttempt: noAttempt(),
+						questions: [],
+						problems: ["研究流程異常中止，請重新規劃這個項目"],
+					},
+				);
+			});
+			for (const [{ item }, outcome] of blocked) outcomes.set(item.id, outcome);
+		}
+		return targets.map(({ item }) => {
+			const outcome = outcomes.get(item.id);
+			if (!outcome) throw new Error(`研究項目「${item.id}」沒有結果`);
+			return outcome;
+		});
 	}
 }
 
@@ -498,6 +582,26 @@ function reviewProblems(
 	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
+/** 這個項目依賴的項目，已通過審核的研究結果。 */
+interface DependencyResearch {
+	item: ResearchItem;
+	research: ResearchResult;
+}
+
+function dependencyBlock(
+	dependencies: DependencyResearch[],
+	instruction: string,
+): string {
+	if (dependencies.length === 0) return "";
+	return [
+		`依賴項目已通過審核的研究結果（${instruction}）：`,
+		...dependencies.map(
+			({ item, research }) =>
+				`依賴項目「${item.title}」：\n${JSON.stringify(research)}`,
+		),
+	].join("\n");
+}
+
 function requirementLines(requirements: Requirement[]): string {
 	return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
 }
@@ -508,10 +612,15 @@ function researchPrompt(
 	requirements: Requirement[],
 	prior: ResearchResult | null,
 	problems: string[],
+	dependencies: DependencyResearch[],
 ): string {
 	return [
 		`你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
 		`研究重點：${item.researchBrief}`,
+		dependencyBlock(
+			dependencies,
+			"只針對這些結果實際安排的內容研究，不要另查沒排進去的",
+		),
 		`必須滿足的需求：\n${requirementLines(requirements)}`,
 		input.pack.lessons ? `過去的教訓：\n${input.pack.lessons}` : "",
 		prior ? `上一版研究結果：\n${JSON.stringify(prior)}` : "",
@@ -529,9 +638,11 @@ function reviewPrompt(
 	item: ResearchItem,
 	requirements: Requirement[],
 	research: ResearchResult,
+	dependencies: DependencyResearch[],
 ): string {
 	return [
 		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方的規則處理，不算不確定。`,
+		dependencyBlock(dependencies, "研究結果要對得上這些安排"),
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
 		`研究結果：\n${JSON.stringify(research)}`,
