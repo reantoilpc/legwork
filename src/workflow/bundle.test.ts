@@ -20,7 +20,7 @@ const requirements: RequirementList = {
 		{ id: "kid-nap", text: "小孩每天 13:00 午睡", appliesTo: ["*"] },
 		{ id: "kid-menu", text: "餐廳要有兒童餐", appliesTo: ["restaurants"] },
 	],
-	budget: { amount: 300000, currency: "JPY", covers: "整趟" },
+	budget: { amount: 60000, currency: "TWD", covers: "整趟" },
 };
 
 const pack: PackDefinition = {
@@ -64,6 +64,20 @@ const integration: IntegrationResult = {
 		bookings: [],
 		todos: [],
 		days: [{ date: "2027-03-28", timeline: [] }],
+		budgetSummary: {
+			low: {
+				local: { amount: 150000, currency: "JPY" },
+				home: { amount: 30000, currency: "TWD" },
+				rateDate: "2027-03-20",
+			},
+			high: {
+				local: { amount: 200000, currency: "JPY" },
+				home: { amount: 40000, currency: "TWD" },
+				rateDate: "2027-03-20",
+			},
+			includes: ["門票", "交通", "餐費"],
+			basis: "逐筆金額加總，餐費每餐 1,200 日圓估算",
+		},
 	},
 	coveredRequirementIds: ["kid-nap", "kid-menu"],
 	gaps: [],

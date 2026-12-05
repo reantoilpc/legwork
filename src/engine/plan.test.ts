@@ -23,7 +23,7 @@ const requirements: RequirementList = {
 		{ id: "kid-menu", text: "餐廳要有兒童餐", appliesTo: ["restaurants"] },
 		{ id: "stroller", text: "景點要能推嬰兒車", appliesTo: ["attractions"] },
 	],
-	budget: { amount: 300000, currency: "JPY", covers: "整趟" },
+	budget: { amount: 60000, currency: "TWD", covers: "整趟" },
 };
 
 const pack: PackDefinition = {
@@ -96,6 +96,20 @@ const itinerary: Itinerary = {
 	bookings: [],
 	todos: [],
 	days: [{ date: "2027-03-28", timeline: [] }],
+	budgetSummary: {
+		low: {
+			local: { amount: 150000, currency: "JPY" },
+			home: { amount: 30000, currency: "TWD" },
+			rateDate: "2027-01-20",
+		},
+		high: {
+			local: { amount: 200000, currency: "JPY" },
+			home: { amount: 40000, currency: "TWD" },
+			rateDate: "2027-01-20",
+		},
+		includes: ["門票", "交通", "餐費"],
+		basis: "逐筆金額加總，餐費每餐 1,200 日圓估算",
+	},
 };
 
 function integration(
@@ -2021,7 +2035,7 @@ describe("規劃統計", () => {
 			readFileSync(
 				join(
 					import.meta.dirname,
-					"../../fixtures/contracts/itinerary/valid/tokyo-family.json",
+					"../../fixtures/contracts/itinerary/valid/with-budget-summary.json",
 				),
 				"utf8",
 			),
@@ -2590,5 +2604,208 @@ describe("項目依賴", () => {
 			expect(transitPrompt).toContain("transit 上次的研究");
 			expect(transitPrompt).toContain("依賴的項目「景點」重新研究了");
 		});
+	});
+});
+
+type Money = NonNullable<Itinerary["days"][number]["timeline"][number]["cost"]>;
+
+function money(home: number, currency = "TWD"): Money {
+	return {
+		local: { amount: home * 5, currency: "JPY" },
+		home: { amount: home, currency },
+		rateDate: "2027-01-20",
+	};
+}
+
+function withBudgetSummary(
+	changes: Partial<NonNullable<Itinerary["budgetSummary"]>>,
+	days: Itinerary["days"] = itinerary.days,
+): IntegrationResult {
+	const { budgetSummary } = itinerary;
+	if (!budgetSummary) throw new Error("測試用行程要有預算摘要");
+	return integration({
+		itinerary: {
+			...itinerary,
+			days,
+			budgetSummary: { ...budgetSummary, ...changes },
+		},
+	});
+}
+
+describe("預算摘要", () => {
+	const overBudget = { high: money(70000) };
+
+	it("估計上限沒超過預算時回傳行程，預算摘要原樣保留", async () => {
+		const { run, calls } = runtime();
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.itinerary.budgetSummary).toEqual(itinerary.budgetSummary);
+		expect(count(calls, "integrate")).toBe(1);
+	});
+
+	it("估計上限剛好等於預算時不算超支", async () => {
+		const { run } = runtime({
+			integrate: [withBudgetSummary({ high: money(60000) })],
+		});
+
+		expectStatus(await run(), "ready");
+	});
+
+	it("超預算但有超支理由時仍是 ready，理由留在行程裡", async () => {
+		const reason = "旺季住宿漲價";
+		const { run, calls } = runtime({
+			integrate: [withBudgetSummary({ ...overBudget, overrunReason: reason })],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.itinerary.budgetSummary?.overrunReason).toBe(reason);
+		expect(result.itinerary.budgetSummary?.high).toEqual(money(70000));
+		expect(count(calls, "integrate")).toBe(1);
+	});
+
+	it("超預算又沒有理由時統整不通過，下一次統整的提示帶著超支金額，不重查研究項目", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				withBudgetSummary(overBudget),
+				withBudgetSummary({ ...overBudget, overrunReason: "旺季住宿漲價" }),
+			],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(count(calls, "research")).toBe(3);
+		const second = calls.filter((call) => call.role === "integrate")[1];
+		expect(second?.prompt).toContain("上次統整未解決的問題");
+		expect(second?.prompt).toContain(
+			"估計花費上限 70000 TWD 超過預算 60000 TWD，要在 budgetSummary.overrunReason 說明理由或調降行程",
+		);
+		expect(result.itinerary.budgetSummary?.overrunReason).toBe("旺季住宿漲價");
+	});
+
+	it("統整兩次都超預算又沒理由時，請擁有者決定，未解決問題列出超支", async () => {
+		const { run } = runtime({ integrate: [withBudgetSummary(overBudget)] });
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved).toEqual([
+			{
+				itemId: "*",
+				problem:
+					"估計花費上限 70000 TWD 超過預算 60000 TWD，要在 budgetSummary.overrunReason 說明理由或調降行程",
+			},
+		]);
+	});
+
+	it("統整結果沒有預算摘要時視為統整問題，不是格式錯誤", async () => {
+		const { budgetSummary: _omit, ...withoutSummary } = itinerary;
+		const { run, calls } = runtime({
+			integrate: [integration({ itinerary: withoutSummary }), integration()],
+		});
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(count(calls, "integrate")).toBe(2);
+		expect(result.stats.wastedAgents).toBe(1);
+		const second = calls.filter((call) => call.role === "integrate")[1];
+		expect(second?.prompt).toContain("行程缺少 budgetSummary");
+	});
+
+	it("上限的本國幣別和預算幣別不同時視為統整問題", async () => {
+		const { run } = runtime({
+			integrate: [
+				withBudgetSummary({
+					low: money(1000, "USD"),
+					high: money(1500, "USD"),
+				}),
+			],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved.map((u) => u.problem)).toEqual([
+			"預算摘要的本國幣別是 USD，與預算幣別 TWD 不同",
+		]);
+	});
+
+	it("上限低於行程逐筆金額（時間軸與交通）的加總時視為統整問題，只加總與預算同幣別的項目", async () => {
+		const provenance: Itinerary["practicalInfo"][number]["provenance"] = {
+			status: "inferred",
+			sources: [],
+		};
+		const days: Itinerary["days"] = [
+			{
+				date: "2027-03-28",
+				timeline: [
+					{
+						id: "d1-zoo",
+						start: "09:00",
+						kind: "sight",
+						title: "動物園",
+						cost: money(20000),
+						getThere: {
+							mode: "train",
+							summary: "電車",
+							durationMinutes: 20,
+							cost: money(15000),
+						},
+						provenance,
+					},
+					{
+						id: "d1-lunch",
+						start: "12:00",
+						kind: "meal",
+						title: "午餐",
+						cost: money(10000, "USD"),
+						provenance,
+					},
+				],
+			},
+		];
+		const { run } = runtime({
+			integrate: [withBudgetSummary({ high: money(34999) }, days)],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved.map((u) => u.problem)).toEqual([
+			"估計花費上限 34999 TWD 低於行程逐筆金額加總 35000 TWD",
+		]);
+	});
+
+	it("上限等於逐筆金額加總時通過", async () => {
+		const days: Itinerary["days"] = [
+			{
+				date: "2027-03-28",
+				timeline: [
+					{
+						id: "d1-zoo",
+						start: "09:00",
+						kind: "sight",
+						title: "動物園",
+						cost: money(30000),
+						provenance: { status: "inferred", sources: [] },
+					},
+				],
+			},
+		];
+		const { run } = runtime({
+			integrate: [withBudgetSummary({ high: money(30000) }, days)],
+		});
+
+		expectStatus(await run(), "ready");
+	});
+
+	it("統整員提示詞要求填預算摘要、餐費估進去、超支要寫理由", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("itinerary.budgetSummary");
+		expect(prompt).toContain("餐費也要估進去");
+		expect(prompt).toContain("overrunReason");
 	});
 });

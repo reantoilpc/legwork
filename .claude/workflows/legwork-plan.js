@@ -6402,6 +6402,39 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       });
     }
   });
+  var BudgetSummary = strictObject({
+    low: Money,
+    high: Money,
+    /** 估算包含的花費類別，例如門票、交通、餐費。 */
+    includes: array(NonEmptyText).min(1),
+    basis: NonEmptyText,
+    /** 估計上限超過預算時說明為什麼超支。 */
+    overrunReason: NonEmptyText.optional()
+  }).superRefine((summary, ctx) => {
+    const { low, high } = summary;
+    if (low.local.currency !== high.local.currency) {
+      ctx.addIssue({
+        code: "custom",
+        message: "下限與上限的當地幣別要相同",
+        path: ["high", "local", "currency"]
+      });
+    }
+    if (low.home.currency !== high.home.currency) {
+      ctx.addIssue({
+        code: "custom",
+        message: "下限與上限的本國幣別要相同",
+        path: ["high", "home", "currency"]
+      });
+      return;
+    }
+    if (low.home.amount > high.home.amount) {
+      ctx.addIssue({
+        code: "custom",
+        message: "估計花費的下限不得大於上限",
+        path: ["high", "home", "amount"]
+      });
+    }
+  });
   var BookingSource = strictObject({ bookingId: Id });
   var Provenance = strictObject({
     status: _enum(["verified", "inferred", "unconfirmed"]),
@@ -6579,6 +6612,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     bookings: array(Booking),
     todos: array(Todo),
     days: array(Day).min(1),
+    /** 舊行程沒有這個欄位；新統整的結果由引擎要求必填。 */
+    budgetSummary: BudgetSummary.optional(),
     assumptions: array(Assumption).optional()
   }).superRefine((itinerary, ctx) => {
     const { trip } = itinerary;
@@ -7823,7 +7858,10 @@ ${formatIssueList(issues)}`,
       ...suggestionIdClashes(items, result.itinerary).map((problem) => ({
         itemId: "*",
         problem
-      }))
+      })),
+      ...budgetProblems(input.requirements.budget, result.itinerary).map(
+        (problem) => ({ itemId: "*", problem })
+      )
     ];
     const known = new Set(input.pack.items.map((item) => item.id));
     const retries = /* @__PURE__ */ new Map();
@@ -7917,6 +7955,40 @@ ${formatIssueList(issues)}`,
     const reserved = new Set(suggestionIds(items));
     return itinerary.todos.filter((todo) => reserved.has(todo.id)).map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
   }
+  function budgetProblems(budget, itinerary) {
+    const summary = itinerary.budgetSummary;
+    if (!summary) {
+      return ["行程缺少 budgetSummary，請填整趟估計總花費區間與估算依據"];
+    }
+    const { currency } = budget;
+    const high = summary.high.home;
+    if (high.currency !== currency) {
+      return [
+        `預算摘要的本國幣別是 ${high.currency}，與預算幣別 ${currency} 不同`
+      ];
+    }
+    const problems = [];
+    if (high.amount > budget.amount && summary.overrunReason === void 0) {
+      problems.push(
+        `估計花費上限 ${high.amount} ${currency} 超過預算 ${budget.amount} ${currency}，要在 budgetSummary.overrunReason 說明理由或調降行程`
+      );
+    }
+    const itemized = roundCents(
+      itinerary.days.flatMap((day) => day.timeline).flatMap((entry) => [entry.cost, entry.getThere?.cost]).reduce(
+        (total, cost) => cost?.home.currency === currency ? total + cost.home.amount : total,
+        0
+      )
+    );
+    if (high.amount < itemized) {
+      problems.push(
+        `估計花費上限 ${high.amount} ${currency} 低於行程逐筆金額加總 ${itemized} ${currency}`
+      );
+    }
+    return problems;
+  }
+  function roundCents(value) {
+    return Math.round(value * 100) / 100;
+  }
   function completeItinerary(pack, items, unattributed, itinerary) {
     const titles = new Map(pack.items.map((item) => [item.id, item.title]));
     const todos = items.flatMap(
@@ -7978,6 +8050,10 @@ ${assumptionLines}`,
       reservedTodoIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}` : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
+      [
+        `itinerary.budgetSummary 必填：整趟估計總花費的下限與上限（low、high，金額照 Money 規則雙幣別並附匯率日期，本國幣別要是預算幣別 ${input.requirements.budget.currency}）、includes（含哪些花費類別）與 basis（估算依據）。餐費也要估進去（用餐沒有逐筆金額時依餐廳價位推估），上限不得低於行程逐筆 cost 的加總。`,
+        "估計上限超過預算時，在 budgetSummary.overrunReason 說明為什麼超支；沒超過就不要填。"
+      ].join("\n"),
       [
         "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
         "需求文字可以有不同解讀時，照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排），並在相關段落的 provenance note 註明採用的解讀；嚴格解讀做不到才寫進 gaps。",

@@ -129,3 +129,28 @@ describe("行程網站首頁", () => {
 		}
 	});
 });
+
+describe("行程網站首頁的預算摘要", () => {
+	it("有預算摘要時顯示估計花費區間與含哪些類別", () => {
+		const text = visibleText(
+			indexHtml(loadItinerary("with-budget-summary.json")),
+		);
+
+		expect(text).toContain("估計花費 26000～34600 TWD（含門票、交通、餐費）");
+		expect(text).not.toContain("超支理由");
+	});
+
+	it("有超支理由時一併顯示", () => {
+		const text = visibleText(
+			indexHtml(loadItinerary("budget-overrun-with-reason.json")),
+		);
+
+		expect(text).toContain("超支理由：住宿旺季漲價");
+	});
+
+	it("舊行程沒有預算摘要時不顯示、也不出錯", () => {
+		const text = visibleText(indexHtml(loadItinerary("tokyo-family.json")));
+
+		expect(text).not.toContain("估計花費");
+	});
+});

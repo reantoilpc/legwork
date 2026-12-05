@@ -6058,6 +6058,39 @@ var Money = strictObject({
     });
   }
 });
+var BudgetSummary = strictObject({
+  low: Money,
+  high: Money,
+  /** 估算包含的花費類別，例如門票、交通、餐費。 */
+  includes: array(NonEmptyText).min(1),
+  basis: NonEmptyText,
+  /** 估計上限超過預算時說明為什麼超支。 */
+  overrunReason: NonEmptyText.optional()
+}).superRefine((summary, ctx) => {
+  const { low, high } = summary;
+  if (low.local.currency !== high.local.currency) {
+    ctx.addIssue({
+      code: "custom",
+      message: "下限與上限的當地幣別要相同",
+      path: ["high", "local", "currency"]
+    });
+  }
+  if (low.home.currency !== high.home.currency) {
+    ctx.addIssue({
+      code: "custom",
+      message: "下限與上限的本國幣別要相同",
+      path: ["high", "home", "currency"]
+    });
+    return;
+  }
+  if (low.home.amount > high.home.amount) {
+    ctx.addIssue({
+      code: "custom",
+      message: "估計花費的下限不得大於上限",
+      path: ["high", "home", "amount"]
+    });
+  }
+});
 var BookingSource = strictObject({ bookingId: Id });
 var Provenance = strictObject({
   status: _enum(["verified", "inferred", "unconfirmed"]),
@@ -6235,6 +6268,8 @@ var Itinerary = strictObject({
   bookings: array(Booking),
   todos: array(Todo),
   days: array(Day).min(1),
+  /** 舊行程沒有這個欄位；新統整的結果由引擎要求必填。 */
+  budgetSummary: BudgetSummary.optional(),
   assumptions: array(Assumption).optional()
 }).superRefine((itinerary, ctx) => {
   const { trip } = itinerary;
