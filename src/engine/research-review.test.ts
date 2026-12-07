@@ -577,6 +577,31 @@ describe("研究與審核迴圈", () => {
 			expect(first).not.toContain("只修正");
 		});
 
+		it("接續時第 1 輪研究員格式不合格，下一輪仍帶著統整退回的問題", async () => {
+			const fake = fakeAgent({
+				research: { restaurants: [{ oops: true }, research] },
+				review: { restaurants: [passing("restaurants")] },
+			});
+			const session = new ResearchSession(
+				{ agent: fake.agent, parallel, log: () => {} },
+				baseInput,
+				defaultLimits,
+			);
+			const target = session
+				.allItems()
+				.find((entry) => entry.item.id === "restaurants");
+			if (!target) throw new Error("沒有 restaurants");
+
+			await session.research([
+				{ ...target, problems: ["統整退回的問題"], prior: round1Research },
+			]);
+
+			const second = forItem(fake.calls, "research")[1]?.prompt ?? "";
+			expect(second).toContain("研究員沒有回傳符合格式");
+			expect(second).toContain("統整退回的問題");
+			expect(second).not.toContain("只修正");
+		});
+
 		it("第 2 輪研究提示詞要求只修正退回的問題、其他維持原樣，問題需要換景點或路線時才換", async () => {
 			const { run, calls } = runtime({
 				review: { restaurants: [round1Verdict, passing("restaurants")] },
@@ -611,12 +636,13 @@ describe("研究與審核迴圈", () => {
 			expect(round3).not.toContain(JSON.stringify(round2Research));
 			const researches = forItem(calls, "research");
 			expect(researches[1]?.prompt).toContain("只修正");
-			expect(researches[2]?.prompt).not.toContain("只修正");
+			// 有比對基準，下一輪的審核仍是聚焦重審，研究員也要只修正、不整份重寫
+			expect(researches[2]?.prompt).toContain("只修正");
 			expect(researches[2]?.prompt).toContain("審核員沒有回傳符合格式");
 			expect(researches[2]?.prompt).toContain("兒童餐沒附官方來源");
 		});
 
-		it("研究員格式不合格的下一輪，研究提示詞不加只修正的指示，審核也照最近一次合格的比對", async () => {
+		it("研究員格式不合格的下一輪，研究提示詞仍有只修正的指示與當時退回的問題，審核也照最近一次合格的比對", async () => {
 			const { run, calls } = runtime({
 				research: {
 					restaurants: [round1Research, { oops: true }, round2Research],
@@ -629,7 +655,7 @@ describe("研究與審核迴圈", () => {
 			await run();
 
 			const researches = forItem(calls, "research");
-			expect(researches[2]?.prompt).not.toContain("只修正");
+			expect(researches[2]?.prompt).toContain("只修正");
 			expect(researches[2]?.prompt).toContain("研究員沒有回傳符合格式");
 			// 第 3 輪的審核會檢查當時退回的問題，研究員也要看得到
 			expect(researches[2]?.prompt).toContain("兒童餐沒附官方來源");

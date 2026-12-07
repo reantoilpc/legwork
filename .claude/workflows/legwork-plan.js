@@ -7188,7 +7188,6 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               agents: 0
             };
             const callAgentThisRound = (prompt, options) => this.callAgent(prompt, options, thisRound);
-            const isRetryOfReviewedResearch = baseline !== null && problems === baseline.problems;
             const researched = validate2(
               "research",
               await callAgentThisRound(
@@ -7199,7 +7198,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                   last.research,
                   problems,
                   dependencies,
-                  isRetryOfReviewedResearch
+                  baseline !== null
                 ),
                 {
                   label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -7214,7 +7213,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               previousVerdict = null;
               problems = withPendingFixes(
                 "研究員沒有回傳符合格式的研究結果",
-                baseline
+                baseline?.problems ?? initialProblems
               );
               continue;
             }
@@ -7241,7 +7240,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               previousVerdict = null;
               problems = withPendingFixes(
                 "審核員沒有回傳符合格式的審核結果",
-                baseline
+                baseline?.problems ?? initialProblems
               );
               continue;
             }
@@ -7420,8 +7419,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     return ["審核員判定不通過，但沒有說明原因或修正意見"];
   }
-  function withPendingFixes(formatError2, baseline) {
-    return [formatError2, ...baseline?.problems ?? []];
+  function withPendingFixes(formatError2, pending) {
+    return [formatError2, ...pending];
   }
   function dependencyBlock(dependencies, instruction) {
     if (dependencies.length === 0) return "";

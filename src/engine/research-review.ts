@@ -285,9 +285,6 @@ export class ResearchSession {
 					};
 					const callAgentThisRound = (prompt: string, options: AgentOptions) =>
 						this.callAgent(prompt, options, thisRound);
-					// 格式錯誤時 problems 會換成新的錯誤訊息陣列，只有仍是基準當時退回的問題才算真正的重查
-					const isRetryOfReviewedResearch =
-						baseline !== null && problems === baseline.problems;
 					const researched: ValidationResult<"research"> = validate(
 						"research",
 						await callAgentThisRound(
@@ -298,7 +295,7 @@ export class ResearchSession {
 								last.research,
 								problems,
 								dependencies,
-								isRetryOfReviewedResearch,
+								baseline !== null,
 							),
 							{
 								label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -313,7 +310,7 @@ export class ResearchSession {
 						previousVerdict = null;
 						problems = withPendingFixes(
 							"研究員沒有回傳符合格式的研究結果",
-							baseline,
+							baseline?.problems ?? initialProblems,
 						);
 						continue;
 					}
@@ -341,7 +338,7 @@ export class ResearchSession {
 						previousVerdict = null;
 						problems = withPendingFixes(
 							"審核員沒有回傳符合格式的審核結果",
-							baseline,
+							baseline?.problems ?? initialProblems,
 						);
 						continue;
 					}
@@ -601,12 +598,9 @@ function reviewProblems(
 	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
-/** 格式錯誤的下一輪仍要修當時退回的問題：下一輪的聚焦重審會檢查它們有沒有修好。 */
-function withPendingFixes(
-	formatError: string,
-	baseline: ReviewBaseline | null,
-): string[] {
-	return [formatError, ...(baseline?.problems ?? [])];
+/** 格式錯誤的下一輪仍要修還沒解決的問題（最近一次審核退回的，或統整退回帶進來的），下一輪的審核會檢查它們。 */
+function withPendingFixes(formatError: string, pending: string[]): string[] {
+	return [formatError, ...pending];
 }
 
 /** 聚焦重審的比對基準：最近一次合格審核對應的研究結果，與當時退回的問題。 */
