@@ -598,7 +598,7 @@ function reviewProblems(
 	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
-/** 格式錯誤的下一輪仍要修還沒解決的問題（最近一次審核退回的，或統整退回帶進來的），下一輪的審核會檢查它們。 */
+/** 格式錯誤的下一輪仍要修還沒解決的問題（最近一次審核退回的；沒有比對基準時是一開始帶進來的 initialProblems，例如統整退回、revise、接續、依賴項目重查），下一輪的審核會檢查它們。 */
 function withPendingFixes(formatError: string, pending: string[]): string[] {
 	return [formatError, ...pending];
 }
