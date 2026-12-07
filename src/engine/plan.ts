@@ -13,10 +13,10 @@ import type {
 	Requirement,
 	RequirementList,
 } from "../contracts/requirements.js";
+import { planRerun, type RerunPlan } from "./rerun.js";
 import {
 	AgentLimitReached,
 	defaultLimits,
-	type ItemOutcome,
 	type Limits,
 	type PassedItem,
 	type ResearchOutcome,
@@ -122,7 +122,9 @@ export async function runPlan(
 	const researched = session.summarize(await researchAll());
 	async function researchAll() {
 		if (!rerunPlan) return session.research(session.allItems());
-		const merged = rerunPlan.merge(await session.research(rerunPlan.targets));
+		const merged = rerunPlan.merge(
+			await session.research(rerunPlan.targets, rerunPlan.previous),
+		);
 		session.ledger.markReused(merged.reused);
 		return merged.items;
 	}
@@ -204,14 +206,10 @@ export async function runPlan(
 		runtime.log(
 			`第 ${pass} 次統整有缺漏，退回：${[...review.retries.keys()].join("、")}`,
 		);
-		const rerun = await session.research(
-			retryTargets(correctedInput, items, review.retries),
-		);
-		const merged = items.map(
-			(passed): ItemOutcome =>
-				rerun.find((outcome) => outcome.itemId === passed.itemId) ?? passed,
-		);
-		const summary = session.summarize(merged);
+		const retried = retryPlan(correctedInput, items, review.retries);
+		const rerun = await session.research(retried.targets, retried.previous);
+		// 退回重查不算沿用，所以只取合併後的項目、不看 reused
+		const summary = session.summarize(retried.merge(rerun).items);
 		if (summary.status !== "all-passed") return withStats(summary);
 		items = summary.items;
 	}
@@ -280,6 +278,9 @@ function reviewIntegration(
 			itemId: "*",
 			problem,
 		})),
+		...budgetProblems(input.requirements.budget, result.itinerary).map(
+			(problem) => ({ itemId: "*", problem }),
+		),
 	];
 
 	const known = new Set(input.pack.items.map((item) => item.id));
@@ -413,6 +414,79 @@ function suggestionIdClashes(
 }
 
 /**
+ * 預算摘要由程式拿需求清單的預算比對：上限超過預算要有理由，上限也不能低於逐筆金額的加總。
+ * 加總排除 kind lodging 項目的 cost 與 getThere（mode flight）的 cost（預算通常不含住宿與機票）；
+ * 統整員提示詞要求機票與住宿金額只記在這兩處，記在其他項目的 cost 仍會被加總，下限檢查就可能誤報。
+ * 其他幣別無法在沒有匯率的情況下相加，改回報成問題，不默默跳過。
+ */
+function budgetProblems(
+	budget: RequirementList["budget"],
+	itinerary: Itinerary,
+): string[] {
+	const summary = itinerary.budgetSummary;
+	if (!summary) {
+		return ["行程缺少 budgetSummary，請填整趟估計總花費區間與估算依據"];
+	}
+	const { currency } = budget;
+	const high = summary.high.home;
+	if (high.currency !== currency) {
+		return [
+			`預算摘要的本國幣別是 ${high.currency}，與預算幣別 ${currency} 不同`,
+		];
+	}
+	const problems: string[] = [];
+	const overrun = high.amount > budget.amount;
+	if (overrun && summary.overrunReason === undefined) {
+		problems.push(
+			`估計花費上限 ${high.amount} ${currency} 超過預算 ${budget.amount} ${currency}，要在 budgetSummary.overrunReason 說明理由或調降行程`,
+		);
+	}
+	if (!overrun && summary.overrunReason !== undefined) {
+		problems.push(
+			`估計花費上限 ${high.amount} ${currency} 沒有超過預算 ${budget.amount} ${currency}，不要填 budgetSummary.overrunReason`,
+		);
+	}
+	const entries = itinerary.days.flatMap((day) => day.timeline);
+	const costs = entries.flatMap((entry) => [
+		...(entry.kind === "lodging" ? [] : [{ id: entry.id, cost: entry.cost }]),
+		...(entry.getThere?.mode === "flight"
+			? []
+			: [{ id: entry.id, cost: entry.getThere?.cost }]),
+	]);
+	const foreign = [
+		...new Set(
+			costs.flatMap(({ id, cost }) =>
+				cost && cost.home.currency !== currency
+					? [`${id} 的本國幣別是 ${cost.home.currency}`]
+					: [],
+			),
+		),
+	];
+	if (foreign.length > 0) {
+		problems.push(
+			`逐筆金額 ${foreign.join("、")}，不是預算幣別 ${currency}，無法與預算比對`,
+		);
+	}
+	const itemized = roundCents(
+		costs.reduce(
+			(total, { cost }) =>
+				cost?.home.currency === currency ? total + cost.home.amount : total,
+			0,
+		),
+	);
+	if (high.amount < itemized) {
+		problems.push(
+			`估計花費上限 ${high.amount} ${currency} 低於行程逐筆金額加總 ${itemized} ${currency}`,
+		);
+	}
+	return problems;
+}
+
+function roundCents(value: number): number {
+	return Math.round(value * 100) / 100;
+}
+
+/**
  * 查不到的資訊與補充建議要一條不漏地出現在行程資料，不靠統整員轉寫：
  * 沒被合併的審核假設補進 assumptions，補充建議加進行前待辦。
  */
@@ -451,17 +525,18 @@ function uncoveredProblem(requirement: Requirement): string {
 	return `需求 [${requirement.id}] 沒有被行程涵蓋：${requirement.text}`;
 }
 
-function retryTargets(
+function retryPlan(
 	input: PlanInput,
 	items: PassedItem[],
 	retries: Map<string, string[]>,
-): ResearchTarget[] {
-	return input.pack.items.flatMap((item) => {
+): RerunPlan {
+	const targets = input.pack.items.flatMap((item): ResearchTarget[] => {
 		const problems = retries.get(item.id);
 		const passed = items.find((outcome) => outcome.itemId === item.id);
 		if (!problems || !passed) return [];
 		return [{ item, problems, prior: passed.research }];
 	});
+	return planRerun(input.pack, targets, items);
 }
 
 function integrationPrompt(
@@ -498,6 +573,10 @@ function integrationPrompt(
 		unresolved.length > 0
 			? `上次統整未解決的問題：\n${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}`
 			: "",
+		[
+			`itinerary.budgetSummary 必填：整趟估計總花費的下限與上限（low、high，金額照 Money 規則雙幣別並附匯率日期，本國幣別要是預算幣別 ${input.requirements.budget.currency}）、includes（含哪些花費類別）與 basis（估算依據）。餐費也要估進去（用餐沒有逐筆金額時依餐廳價位推估），預算摘要的範圍照預算涵蓋範圍（${input.requirements.budget.covers}）；上限不得低於行程逐筆 cost 的加總（程式加總時不含 kind lodging 項目的 cost 與 getThere（mode flight）的 cost）。機票與住宿金額只能記在 getThere（mode flight）或 kind lodging 的項目，不要記在其他項目的 cost，否則會被算進加總。`,
+			"估計上限超過預算時，在 budgetSummary.overrunReason 寫明超出多少（上限減預算，附幣別）與為什麼超支；沒超過就不要填。",
+		].join("\n"),
 		[
 			"coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
 			"需求文字可以有不同解讀時，照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排），並在相關段落的 provenance note 註明採用的解讀；嚴格解讀做不到才寫進 gaps。",

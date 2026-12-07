@@ -53,7 +53,9 @@ description: Legwork 規劃引擎。擁有者在資料 repo 說「我要規劃�
 
 - 每條需求是可以檢核的一句話，目的地與日期也寫成一條需求。
 - `id` 用小寫英數與連字號，不可重複。
-- `appliesTo` 只能是 `["*"]`，或 `packs/travel.json` 裡 `items` 的 id（目前只有 `sights`）。寫了套件沒有的項目，統整時永遠無法涵蓋。
+- `appliesTo` 只能是 `["*"]`，或 `packs/travel.json` 裡 `items` 的 id（目前有 `sights` 景點與時段、`transport` 交通）。寫了套件沒有的項目，統整時永遠無法涵蓋。
+- 需求要對應到負責查的項目：景點、開放時間、人潮、雨天備案、每日景點數寫 `["sights"]`；路線、移動時間、推嬰兒車的無階梯動線與電梯、往返機場、交通票券寫 `["transport"]`；同時影響兩者的（例如午睡、出門與回住宿的時間）寫 `["*"]`。每個項目至少要有一條適用的需求，否則 Workflow 會拒絕執行。
+- `transport` 依賴 `sights`：景點審核通過後才研究交通，景點被重查時交通也會跟著重查，所以規劃時間會比只有景點長。
 - 除了 `requirements` 與 `budget` 不要加其他欄位。
 
 ### 先找需求彼此的矛盾
@@ -132,7 +134,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 
 	**這個指令要單獨執行**，不要在後面接 `;`、`&&`、`|`、`echo`、`ls` 等其他指令，否則不符合權限規則，無人值守時會被拒絕。
 3. 只 `git add` 這個資料夾並 commit，訊息例如 `feat(trip): 新增 2027-03 東京行程`。不要 push。
-4. 告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；`unobtainable` 為 `true` 的是官方沒公告、查不到的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
+4. 先看 `itinerary.budgetSummary`：`high.home.amount` 超過需求清單的 `budget.amount` 時（此時必有 `overrunReason`），回報的**第一段**就說明超支金額（上限減預算，含幣別；`overrunReason` 也應寫明超出多少）與 `overrunReason` 的理由，讓擁有者決定接不接受；沒超支則說明估計花費區間（`low`～`high` 的 `home`）與 `includes`。接著告訴擁有者資料夾位置，並列出結果中的 `assumptions`（`text`），請擁有者確認這些假設是否正確；`unobtainable` 為 `true` 的是官方沒公告、查不到的資訊，出發前要再確認。另外說明行前待辦中 id 為 `<項目>-s<n>` 的是審核員的補充建議。
 
 ### 其他 `status`（規劃卡住）
 
@@ -141,7 +143,7 @@ Workflow 回報「輸入不合格」時，訊息會指出 `args.` 開頭的欄�
 3. 保留了上一版 `itinerary.json` 時，明確告訴擁有者：「網站上仍是上一版行程，新的規劃卡住等你回答。」
 4. 把問題**一次**整理給擁有者：
 
-	- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因），並依 `stopReason` 說明為什麼停下來：`no-progress` 是連續兩輪沒有進展而提早停、`max-rounds` 是重查輪數用完、`owner-questions-only` 是只剩要問擁有者的問題、`aborted` 是研究流程異常中止；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
+	- `needs-owner-input`、`agent-limit-reached`：逐一列出 `stuck` 的 `itemId`、`questions`（要問擁有者的）與 `problems`（卡住的原因），並依 `stopReason` 說明為什麼停下來：`no-progress` 是連續兩輪沒有進展而提早停、`max-rounds` 是重查輪數用完、`owner-questions-only` 是只剩要問擁有者的問題、`aborted` 是研究流程異常中止、`dependency-not-passed` 是它依賴的項目（例如交通依賴的景點）沒有通過審核，所以沒有研究，先解決被依賴的項目；`agent-limit-reached` 另外說明 agent 數量已達上限，並列出 `items` 中 `status` 為 `interrupted`（還沒研究完）的 `itemId`。
 	- `needs-owner-decision`：逐一列出 `unresolved` 的 `itemId` 與 `problem`。
 
 擁有者回答後：

@@ -33,15 +33,15 @@ Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.cla
 
 引擎、Workflow 與網站共用的資料格式定義在 `src/contracts/`（以 zod 撰寫）：
 
-| 種類           | 用途                                               |
-| -------------- | -------------------------------------------------- |
-| `requirements` | 已確認的需求清單與總預算                           |
-| `pack`         | 領域套件定義（題庫、研究項目、審核標準、輸出格式） |
-| `research`     | 研究員的研究結果                                   |
-| `verdict`      | 審核員一號的逐條審核結果                           |
-| `integration`  | 審核員二號的統整結果（內含行程資料與缺漏）         |
-| `itinerary`    | 行程資料，網站唯一的資料來源                       |
-| `todoProgress` | 行前待辦的勾選狀態，與行程資料分開存放             |
+| 種類           | 用途                                                     |
+| -------------- | -------------------------------------------------------- |
+| `requirements` | 已確認的需求清單與總預算                                 |
+| `pack`         | 領域套件定義（題庫、研究項目與依賴、審核標準、輸出格式） |
+| `research`     | 研究員的研究結果                                         |
+| `verdict`      | 審核員一號的逐條審核結果                                 |
+| `integration`  | 審核員二號的統整結果（內含行程資料與缺漏）               |
+| `itinerary`    | 行程資料，網站唯一的資料來源                             |
+| `todoProgress` | 行前待辦的勾選狀態，與行程資料分開存放                   |
 
 - `validate(kind, data)`：驗證資料，回傳 `{ ok, value }` 或 `{ ok: false, issues }`。
 - `toWorkflowSchema(kind)`：轉成 Workflow `agent({ schema })` 可用的 JSON Schema。跨欄位規則（id 唯一、已查證須附來源等）無法以 JSON Schema 表達，拿到 agent 輸出後仍要再呼叫 `validate`。
@@ -53,6 +53,11 @@ Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.cla
 
 - 入口是 `src/workflow/entry.ts`，打包設定在 `src/workflow/build.ts`（esbuild）。
 - `args` 要有 `requirements`、`pack`、含時區的 `now`，`limits` 選填；不合格時會列出問題並在派出 agent 前停下。
+- 研究項目可用選填的 `dependsOn` 宣告依賴其他項目（`pack` 契約驗證：依賴不存在、依賴自己、重複、循環都會被拒絕）：
+  - 執行順序：沒有依賴的項目同時開始，被依賴的項目通過審核後，依賴它的項目才開始，同一層的項目平行；沒有宣告依賴的套件行為不變。
+  - 依賴項目已通過的研究結果會放進被依賴者的研究與審核提示詞；被依賴者只照那些結果實際安排的內容研究（例如交通只查景點實際要走的路線）。
+  - 依賴的項目沒通過（卡住）時，被依賴者不派 agent，標為卡住、`stopReason` 為 `dependency-not-passed`、`rounds` 為 0；依賴的項目被 agent 上限中斷時，被依賴者也標為中斷。
+  - 依賴項目重新研究時，（遞移）依賴它的項目一律連帶重查：統整退回（`gaps` 或需求沒涵蓋）、`revise` 更正假設、`resume` 接續（需求變更或上次沒通過）都一樣，連帶重查的項目拿上次研究與「依賴的項目重新研究了」說明；`resume` 在判斷過期前就已補上連帶項目，所以它們不看研究時間。反方向不連帶：只重查交通不會重查景點。代價是規劃時間變長、agent 數增加，最終仍受 `maxAgents` 限制。
 - 選填 `revise` 用來更正上次結果的假設：`previous` 放上次 ready 結果的 `items` 與 `assumptions`，`corrections` 列出 `{ assumptionId, correction }`；只重跑被更正假設影響的項目，再重新統整。
 - 選填 `resume` 用來在擁有者回答卡住的問題後接續上次的規劃，不能與 `revise` 同時使用：
   - `requirements`：上次規劃用的需求清單；`items`：上次結果 `items` 中 `status` 為 `passed` 的項目，原樣傳入。
@@ -60,9 +65,10 @@ Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.cla
   - 過期依每個項目的研究時間判斷：要沿用的項目中只要有一個 `researchedAt` 距今（`now`）超過 14 天，就不沿用任何項目、整份重新規劃，剛好 14 天仍沿用；要重跑的項目不看研究時間。`researchedAt` 晚於 `now` 視為輸入不合格。
   - 結果的 `resume` 說明這次怎麼接續：`{ status: "resumed", rerun }` 列出重跑的項目，`{ status: "expired", stale }` 表示因為過期整份重新規劃，`stale` 列出過期項目的 `itemId` 與 `researchedAt`。
 - 通過的項目都帶 `researchedAt`：通過審核那次規劃的 `now`，沿用上次結果（修正假設或接續）時保留原值，所以接續後又卡住、再接續時仍以最初的研究時間判斷過期。`revise` 沒有過期規則，但上次結果的項目同樣要帶 `researchedAt`。
-- `revise` 與 `resume` 的上次項目都不能有套件以外或重複的 `itemId`；`revise` 另外要涵蓋全部項目。
+- `revise` 與 `resume` 的上次項目都不能有套件以外或重複的 `itemId`。上次結果沒有套件後來新增的項目時（例如舊結果沒有交通），`revise` 與 `resume` 都把它當新項目從頭研究，不會報錯。
 - 卡住時結果的 `items` 也保留已通過項目的完整結果，下次接續直接取用。
 - 每一種結果都帶 `requirements`：這次規劃實際用的需求清單（含修正假設時加入的更正需求），存檔後接續規劃的 `resume.requirements` 由它取得。
+- 行程的 `budgetSummary` 是整趟估計總花費：`low`、`high`（皆為 `Money`，雙幣別並附匯率日期，下限不得大於上限，兩者幣別要一致）、`includes`（含哪些類別，例如門票、交通、餐費）、`basis`（估算依據）與選填的 `overrunReason`（超支理由）。欄位在契約中可省略，舊行程仍可讀與建置網站；但新統整的結果由引擎要求必填。
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
@@ -129,9 +135,11 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 - 由程式保證：
   - 任何一條需求的逐條檢查沒達成，就不能通過。
   - 查不到與補充建議一定出現在行程資料：統整員沒合併的審核假設由程式補進 `itinerary.assumptions`，補充建議由程式加進行前待辦；統整員的行前待辦用到補充建議的 id 時，視為統整問題再統整一次。
+  - 預算摘要與需求清單的預算比對：缺預算摘要、上限的本國幣別與預算幣別不同、上限超過 `budget.amount` 卻沒有 `overrunReason`、上限沒超過預算卻填了 `overrunReason`、上限低於行程逐筆 `cost`（時間表與交通，只加總與預算同幣別的；kind `lodging` 項目的 `cost` 與機票（`getThere.mode` 為 `flight`）的 `getThere.cost` 不加總，因為預算通常不含）加總、逐筆金額的本國幣別不是預算幣別，都視為統整問題再統整一次。程式分不出機票或住宿記在哪個項目，所以統整員提示詞要求機票與住宿金額只記在 `getThere`（`mode` 為 `flight`）或 kind `lodging` 的項目；若記在其他項目的 `cost`（例如 kind `transit` 的航班項目）仍會被加總，下限檢查可能誤報，只能靠抽查發現。預算摘要的範圍照 `budget.covers`；行程資料沒有預算數字，所以統整員要在 `overrunReason` 寫明超出多少（上限減預算，附幣別）與理由。超支但有理由仍是 ready，規劃回報與網站首頁會顯示超支理由；網站首頁的估計花費依 `Money` 規則本國幣別與當地幣別並列、附匯率日期（#23）。
   - 規劃結果的假設是否含查不到的資訊，依來源判斷（`unobtainable`），不看統整員改寫後的文字。
 - 只靠 prompt：
   - 「依賴假設的資訊不論在每天行程、實用資訊的預算或其他地方，都要填 `assumptionIds`、標為待確認（`unconfirmed`）並在 `note` 說明，不可標 `inferred`」（#58、#87）。契約只擋得住「填了 `assumptionIds` 卻沒標待確認」，擋不住統整員乾脆不填 `assumptionIds`，只能靠抽查規劃結果發現。
+  - 「預算摘要要把餐費估進去」（#23）。程式只能檢查上限與預算、逐筆金額的關係，無法判斷餐費有沒有估進去，只能靠 `includes` 與抽查規劃結果發現。
   - 「需求可有不同解讀時，審核員照字面與擁有者原意判斷，分不清楚就寫進 `questionsForOwner`」（#86）。程式無法判讀需求文字，只能靠抽查審核結果發現選了寬鬆解讀。
   - 「需求可有不同解讀時，統整員照較嚴格的解讀安排並在 provenance `note` 註明」（#86）。程式無法判讀需求文字，只能靠抽查規劃結果發現沒註明或選了寬鬆解讀。
   - 「違反需求的問題只能歸為阻擋」。程式無法判讀問題文字，只能透過「需求逐條檢查要達成」間接擋住，也就是審核員必須同時把相關需求標為達成並附上依據，才可能把違反需求的問題錯放到查不到或補充建議。各級條數記在統計的 `issues`，供抽查時找出這種情況。
@@ -143,12 +151,13 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 
 項目沒通過時會重查，以下情況由程式停下來，標為卡住，結果的 `stuck[]` 與統計都以 `stopReason` 標明原因：
 
-| `stopReason`           | 情況                                                         |
-| ---------------------- | ------------------------------------------------------------ |
-| `no-progress`          | 提早停：連續兩輪合格審核結果之間沒有進展，輪數還沒用完就停   |
-| `max-rounds`           | 輪數用完（`maxRounds`）仍沒通過                              |
-| `owner-questions-only` | 需求都達成、沒有 `fixes`，只剩要問擁有者的問題，重查解決不了 |
-| `aborted`              | 研究流程異常中止                                             |
+| `stopReason`            | 情況                                                                    |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `no-progress`           | 提早停：連續兩輪合格審核結果之間沒有進展，輪數還沒用完就停              |
+| `max-rounds`            | 輪數用完（`maxRounds`）仍沒通過                                         |
+| `owner-questions-only`  | 需求都達成、沒有 `fixes`，只剩要問擁有者的問題，重查解決不了            |
+| `aborted`               | 研究流程異常中止                                                        |
+| `dependency-not-passed` | 它依賴的項目沒有通過審核，這個項目沒有研究（`rounds` 為 0、沒派 agent） |
 
 沒有進展的判斷：這一輪與上一輪都拿到合格的審核結果，而且兩輪沒達成的需求（依適用需求逐條檢查）完全相同。有需求變成達成，或出現新的沒達成需求（研究員改了安排），都照常重查到輪數上限。
 
@@ -188,7 +197,7 @@ node .claude/skills/legwork/scripts/save-plan-result.mjs <Workflow 結果檔> <�
 
 - 規劃卡住（ready 以外的結果）時只寫 `requirements.json` 與 `plan-result.json` 並 commit，訊息標明「規劃卡住，等擁有者回答」；不寫 `itinerary.json`，網站不會發布半成品；已有上一版 ready 行程的旅行再規劃卡住時保留舊的 `itinerary.json`，網站維持上一版完整行程，並告訴擁有者「網站上仍是上一版行程，新的規劃卡住等你回答」。擁有者回答後，skill 把答案整理成需求、重新確認，再以 `resume` 接續，只重跑卡住與受影響的項目。
 
-- 套件放在 skill 目錄的 `packs/travel.json`，目前只有「景點與時段」一個研究項目；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
+- 套件放在 skill 目錄的 `packs/travel.json`，有「景點與時段」（`sights`）與「交通」（`transport`，依賴 `sights`）兩個研究項目：交通在景點通過後查住宿與景點之間、景點之間的路線與時間、交通票券與往返機場；需求有提到時（例如推嬰兒車、行動不便）才查無階梯動線，需求寫了查不到時的退路（例如改搭計程車）才查退路的車程與車資，雨天備案的路線只寫交通方式與概略時間（可以用距離和平均車速估算並註明），票券只比較不買與最常見的 2～3 種；交通的審核只擋會讓行程走不通的問題，其他細節寫進建議，阻擋與建議的清單見套件裡交通的 `rubric`（#19 沙箱實跑時交通每輪都被挑出新細節而卡住）；景點的交通與時間改由交通項目負責；`src/skill/travel-pack.test.ts` 檢查它符合套件契約。
 - 開始前檢查也會確認寫檔腳本存在、`.claude/settings.json` 放行該腳本。
 - 開始前檢查會確認資料 repo 有 `.claude/agents/legwork-researcher.md`、`legwork-reviewer.md`、`legwork-integrator.md`。
 - Workflow 無法使用時 skill 會停止並說明條件，不改用其他方式。

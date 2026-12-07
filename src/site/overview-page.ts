@@ -13,11 +13,24 @@ export function renderOverviewPage(itinerary: Itinerary): string {
 		body: html`<header>
 <h1>${trip.title}</h1>
 <p>${bilingualName(trip.destination)}・${trip.startDate} ～ ${trip.endDate}</p>
+${itinerary.budgetSummary && renderBudgetSummary(itinerary.budgetSummary)}
 </header>
 <main>
 ${itinerary.days.map(renderDay)}
 </main>`,
 	});
+}
+
+function renderBudgetSummary(
+	summary: NonNullable<Itinerary["budgetSummary"]>,
+): SafeHtml {
+	const { low, high } = summary;
+	const rates =
+		low.rateDate === high.rateDate
+			? `匯率 ${high.rateDate}`
+			: `下限匯率 ${low.rateDate}、上限匯率 ${high.rateDate}`;
+	return html`<p class="budget">估計花費 ${low.home.amount}～${high.home.amount} ${high.home.currency}（約 ${low.local.amount}～${high.local.amount} ${high.local.currency}，${rates}，含${summary.includes.join("、")}）</p>
+${summary.overrunReason && html`<p class="budget">超支理由：${summary.overrunReason}</p>`}`;
 }
 
 function renderDay(day: Day): SafeHtml {

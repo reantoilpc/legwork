@@ -129,3 +129,51 @@ describe("行程網站首頁", () => {
 		}
 	});
 });
+
+describe("行程網站首頁的預算摘要", () => {
+	it("有預算摘要時顯示估計花費區間與含哪些類別", () => {
+		const text = visibleText(
+			indexHtml(loadItinerary("with-budget-summary.json")),
+		);
+
+		expect(text).toContain(
+			"估計花費 26000～34600 TWD（約 120000～160000 JPY，匯率 2026-11-30，含門票、交通、餐費）",
+		);
+		expect(text).not.toContain("超支理由");
+	});
+
+	it("下限與上限的匯率日期不同時，兩個日期都標出來", () => {
+		const itinerary = loadItinerary("with-budget-summary.json");
+		const { budgetSummary } = itinerary;
+		if (!budgetSummary) throw new Error("fixture 要有預算摘要");
+		const text = visibleText(
+			indexHtml({
+				...itinerary,
+				budgetSummary: {
+					...budgetSummary,
+					high: { ...budgetSummary.high, rateDate: "2026-12-04" },
+				},
+			}),
+		);
+
+		expect(text).toContain(
+			"估計花費 26000～34600 TWD（約 120000～160000 JPY，下限匯率 2026-11-30、上限匯率 2026-12-04，含門票、交通、餐費）",
+		);
+	});
+
+	it("有超支理由時一併顯示", () => {
+		const text = visibleText(
+			indexHtml(loadItinerary("budget-overrun-with-reason.json")),
+		);
+
+		expect(text).toContain(
+			"超支理由：上限超出預算 8,000 TWD，因為住宿旺季漲價",
+		);
+	});
+
+	it("舊行程沒有預算摘要時不顯示、也不出錯", () => {
+		const text = visibleText(indexHtml(loadItinerary("tokyo-family.json")));
+
+		expect(text).not.toContain("估計花費");
+	});
+});

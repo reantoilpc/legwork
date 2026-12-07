@@ -4,6 +4,7 @@ import type { PackDefinition } from "../contracts/pack.js";
 import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import type { ResearchItem } from "./pack-items.js";
 import {
 	type AgentOptions,
 	defaultLimits,
@@ -43,6 +44,19 @@ const pack: PackDefinition = {
 	outputFormat: "itinerary",
 };
 
+const transitItem: ResearchItem = {
+	id: "transit",
+	title: "交通",
+	researchBrief: "查景點之間的路線",
+	rubric: "每段路線有來源",
+	dependsOn: ["attractions"],
+};
+
+const packWithTransit: PackDefinition = {
+	...pack,
+	items: [...pack.items, transitItem],
+};
+
 const baseInput: ResearchReviewInput = {
 	requirements,
 	pack,
@@ -52,6 +66,7 @@ const baseInput: ResearchReviewInput = {
 const applicable: Record<string, string[]> = {
 	attractions: ["kid-nap"],
 	restaurants: ["kid-nap", "kid-menu"],
+	transit: ["kid-nap"],
 };
 
 const research: ResearchResult = { summary: "研究摘要", entries: [] };
@@ -137,7 +152,7 @@ function fakeAgent(script: Script) {
 					? "review"
 					: undefined;
 		if (!role) throw new Error(`未預期的 schema：${options.label}`);
-		const itemId = pack.items.find((item) =>
+		const itemId = packWithTransit.items.find((item) =>
 			options.label.includes(item.id),
 		)?.id;
 		if (!itemId) throw new Error(`label 沒有標出研究項目：${options.label}`);
@@ -1042,6 +1057,124 @@ describe("研究與審核迴圈", () => {
 
 			expect(result.status).toBe("needs-owner-input");
 			expect(item(result, "restaurants").status).toBe("stuck");
+		});
+	});
+});
+
+describe("項目依賴", () => {
+	const attractionsResearch: ResearchResult = {
+		summary: "淺草寺與上野公園",
+		entries: [],
+	};
+	const withTransit = { pack: packWithTransit };
+	const script: Script = { research: { attractions: [attractionsResearch] } };
+
+	it("依賴項目通過審核後才派被依賴的項目，其他項目照舊平行", async () => {
+		const { run, calls } = runtime(script);
+
+		const result = await run(withTransit);
+
+		expect(result.status).toBe("all-passed");
+		const firstOf = (role: string, itemId: string) =>
+			calls.findIndex((c) => c.role === role && c.itemId === itemId);
+		expect(firstOf("research", "transit")).toBeGreaterThan(
+			firstOf("review", "attractions"),
+		);
+		expect(firstOf("research", "restaurants")).toBeLessThan(
+			firstOf("review", "attractions"),
+		);
+		expect(item(result, "transit")).toMatchObject({
+			status: "passed",
+			rounds: 1,
+		});
+		expect(result.items.map((outcome) => outcome.itemId)).toEqual([
+			"attractions",
+			"restaurants",
+			"transit",
+		]);
+	});
+
+	it("研究與審核提示詞都帶著依賴項目通過的研究結果，依賴項目自己的提示詞沒有", async () => {
+		const { run, calls } = runtime(script);
+
+		await run(withTransit);
+
+		for (const role of ["research", "review"]) {
+			const prompt = calls.find(
+				(c) => c.role === role && c.itemId === "transit",
+			)?.prompt;
+			expect(prompt).toContain("淺草寺與上野公園");
+			expect(prompt).toContain("依賴項目「景點」");
+		}
+		const attractionsPrompts = calls
+			.filter((c) => c.itemId === "attractions" && c.role === "research")
+			.map((c) => c.prompt);
+		expect(attractionsPrompts.join("")).not.toContain("依賴項目");
+	});
+
+	it("依賴項目沒通過時，被依賴的項目不派 agent，標為依賴沒通過", async () => {
+		const { run, calls } = runtime({
+			...script,
+			review: { attractions: [failing("attractions")] },
+		});
+
+		const result = await run(withTransit);
+
+		expect(result.status).toBe("needs-owner-input");
+		expect(calls.filter((c) => c.itemId === "transit")).toEqual([]);
+		expect(result.agentsUsed).toBe(calls.length);
+		expect(item(result, "transit")).toMatchObject({
+			status: "stuck",
+			stopReason: "dependency-not-passed",
+			rounds: 0,
+			questions: [],
+		});
+		if (result.status === "needs-owner-input") {
+			const blocked = result.stuck.find((s) => s.itemId === "transit");
+			expect(blocked?.problems.join("")).toContain("景點");
+		}
+	});
+
+	it("依賴項目撞到 agent 上限時，被依賴的項目也標為中斷而不派 agent", async () => {
+		const { run, calls } = runtime({
+			review: { attractions: [failing("attractions")] },
+		});
+
+		const result = await run({
+			...withTransit,
+			limits: { maxRounds: 3, maxAgents: 3 },
+		});
+
+		expect(result.status).toBe("agent-limit-reached");
+		expect(calls.filter((c) => c.itemId === "transit")).toEqual([]);
+		expect(item(result, "transit").status).toBe("interrupted");
+	});
+
+	it("連鎖依賴逐層等待，上游沒通過時整串都不派 agent", async () => {
+		const chain: PackDefinition = {
+			...packWithTransit,
+			items: [
+				...packWithTransit.items,
+				{
+					...transitItem,
+					id: "tickets",
+					title: "票券",
+					dependsOn: ["transit"],
+				},
+			],
+		};
+		const { run, calls } = runtime({
+			review: { attractions: [failing("attractions")] },
+		});
+
+		const result = await run({ pack: chain });
+
+		expect(
+			calls.filter((c) => ["transit", "tickets"].includes(c.itemId)),
+		).toEqual([]);
+		expect(item(result, "tickets")).toMatchObject({
+			status: "stuck",
+			stopReason: "dependency-not-passed",
 		});
 	});
 });
