@@ -7212,7 +7212,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             last = { research: last.research, verdict: null };
             if (!researched.ok) {
               previousVerdict = null;
-              problems = ["研究員沒有回傳符合格式的研究結果"];
+              problems = withPendingFixes(
+                "研究員沒有回傳符合格式的研究結果",
+                baseline
+              );
               continue;
             }
             const research = researched.value;
@@ -7236,7 +7239,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             );
             if (!reviewed.ok) {
               previousVerdict = null;
-              problems = ["審核員沒有回傳符合格式的審核結果"];
+              problems = withPendingFixes(
+                "審核員沒有回傳符合格式的審核結果",
+                baseline
+              );
               continue;
             }
             const verdict = reviewed.value;
@@ -7413,6 +7419,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return [`以下需求沒有被確認符合：${unmet.map((r) => r.text).join("、")}`];
     }
     return ["審核員判定不通過，但沒有說明原因或修正意見"];
+  }
+  function withPendingFixes(formatError2, baseline) {
+    return [formatError2, ...baseline?.problems ?? []];
   }
   function dependencyBlock(dependencies, instruction) {
     if (dependencies.length === 0) return "";

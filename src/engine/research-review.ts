@@ -273,7 +273,7 @@ export class ResearchSession {
 			const ownerQuestions = new Set<string>();
 			// 上一輪的合格審核結果；那一輪格式不合格時為 null，不拿來比較進展
 			let previousVerdict: ReviewVerdict | null = null;
-			// 最近一次合格審核對應的研究結果與當時退回的問題；第 1 輪與格式不合格的輪次不更新，只有第 2 輪起才非 null
+			// 最近一次合格審核對應的研究結果與當時退回的問題；第 1 輪開始時為 null，格式不合格的輪次不更新
 			let baseline: ReviewBaseline | null = null;
 			this.ledger.researching(item.id);
 			try {
@@ -311,7 +311,10 @@ export class ResearchSession {
 					last = { research: last.research, verdict: null };
 					if (!researched.ok) {
 						previousVerdict = null;
-						problems = ["研究員沒有回傳符合格式的研究結果"];
+						problems = withPendingFixes(
+							"研究員沒有回傳符合格式的研究結果",
+							baseline,
+						);
 						continue;
 					}
 					const research: ResearchResult = researched.value;
@@ -336,7 +339,10 @@ export class ResearchSession {
 					);
 					if (!reviewed.ok) {
 						previousVerdict = null;
-						problems = ["審核員沒有回傳符合格式的審核結果"];
+						problems = withPendingFixes(
+							"審核員沒有回傳符合格式的審核結果",
+							baseline,
+						);
 						continue;
 					}
 					const verdict = reviewed.value;
@@ -595,7 +601,15 @@ function reviewProblems(
 	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
-/** 聚焦重審的比對基準：上一份合格審核對應的研究結果，與當時退回的問題。 */
+/** 格式錯誤的下一輪仍要修當時退回的問題：下一輪的聚焦重審會檢查它們有沒有修好。 */
+function withPendingFixes(
+	formatError: string,
+	baseline: ReviewBaseline | null,
+): string[] {
+	return [formatError, ...(baseline?.problems ?? [])];
+}
+
+/** 聚焦重審的比對基準：最近一次合格審核對應的研究結果，與當時退回的問題。 */
 interface ReviewBaseline {
 	research: ResearchResult;
 	problems: string[];

@@ -505,7 +505,7 @@ describe("研究與審核迴圈", () => {
 				(call) => call.role === role && call.itemId === "restaurants",
 			);
 
-		it("第 1 輪照完整標準審，提示詞沒有上一版研究與上一輪問題；研究提示詞沒有只修正的指示", async () => {
+		it("第 1 輪照完整標準審，提示詞沒有最近一次審核的研究與當時退回的問題；研究提示詞沒有只修正的指示", async () => {
 			const { run, calls } = runtime();
 
 			await run();
@@ -517,7 +517,7 @@ describe("研究與審核迴圈", () => {
 			expect(research).not.toContain("只修正");
 		});
 
-		it("第 2 輪審核提示詞帶入上一版研究與退回的問題，fixes 只能放三種問題，換掉的內容照完整標準審，並明寫優先於一般規則", async () => {
+		it("第 2 輪審核提示詞帶入最近一次審核的研究與當時退回的問題，fixes 只能放三種問題，換掉的內容照完整標準審，並明寫優先於一般規則", async () => {
 			const { run, calls } = runtime({
 				research: { restaurants: [round1Research, round2Research] },
 				review: {
@@ -613,6 +613,7 @@ describe("研究與審核迴圈", () => {
 			expect(researches[1]?.prompt).toContain("只修正");
 			expect(researches[2]?.prompt).not.toContain("只修正");
 			expect(researches[2]?.prompt).toContain("審核員沒有回傳符合格式");
+			expect(researches[2]?.prompt).toContain("兒童餐沒附官方來源");
 		});
 
 		it("研究員格式不合格的下一輪，研究提示詞不加只修正的指示，審核也照最近一次合格的比對", async () => {
@@ -630,6 +631,8 @@ describe("研究與審核迴圈", () => {
 			const researches = forItem(calls, "research");
 			expect(researches[2]?.prompt).not.toContain("只修正");
 			expect(researches[2]?.prompt).toContain("研究員沒有回傳符合格式");
+			// 第 3 輪的審核會檢查當時退回的問題，研究員也要看得到
+			expect(researches[2]?.prompt).toContain("兒童餐沒附官方來源");
 			const round3Review = forItem(calls, "review")[1]?.prompt ?? "";
 			expect(round3Review).toContain(JSON.stringify(round1Research));
 			expect(round3Review).toContain("兒童餐沒附官方來源");
@@ -868,7 +871,7 @@ describe("研究與審核迴圈", () => {
 				"研究員沒有回傳符合格式的研究結果",
 			],
 		] satisfies [string, Script, string][])(
-			"最後一輪%s時，仍保留之前各輪的 questionsForOwner，失敗原因是最後一輪的",
+			"最後一輪%s時，仍保留之前各輪的 questionsForOwner，失敗原因是最後一輪的格式錯誤加上還沒修好的退回問題",
 			async (_case, script, expectedProblem) => {
 				const { run } = runtime(script);
 
@@ -879,7 +882,7 @@ describe("研究與審核迴圈", () => {
 						itemId: "restaurants",
 						stopReason: "max-rounds",
 						questions: ["較早的問題", "最近的問題"],
-						problems: [expectedProblem],
+						problems: [expectedProblem, ...(third?.fixes ?? [])],
 					},
 				]);
 			},
