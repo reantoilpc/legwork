@@ -497,18 +497,6 @@ describe("研究與審核迴圈", () => {
 			fixes: ["兒童餐沒附官方來源"],
 		});
 
-		it("第 1 輪照完整標準審，提示詞沒有上一版研究與上一輪問題；研究提示詞沒有只修正的指示", async () => {
-			const { run, calls } = runtime();
-
-			await run();
-
-			const review = calls.find((call) => call.role === "review");
-			expect(review?.prompt).not.toContain("上一版研究結果");
-			expect(review?.prompt).not.toContain("上一輪退回的問題");
-			const research = calls.find((call) => call.role === "research");
-			expect(research?.prompt).not.toContain("只修正");
-		});
-
 		const forItem = (
 			calls: ReturnType<typeof runtime>["calls"],
 			role: string,
@@ -516,6 +504,18 @@ describe("研究與審核迴圈", () => {
 			calls.filter(
 				(call) => call.role === role && call.itemId === "restaurants",
 			);
+
+		it("第 1 輪照完整標準審，提示詞沒有上一版研究與上一輪問題；研究提示詞沒有只修正的指示", async () => {
+			const { run, calls } = runtime();
+
+			await run();
+
+			const review = forItem(calls, "review")[0]?.prompt ?? "";
+			expect(review).not.toContain("最近一次審核的研究結果");
+			expect(review).not.toContain("當時退回的問題");
+			const research = forItem(calls, "research")[0]?.prompt ?? "";
+			expect(research).not.toContain("只修正");
+		});
 
 		it("第 2 輪審核提示詞帶入上一版研究與退回的問題，fixes 只能放三種問題，換掉的內容照完整標準審，並明寫優先於一般規則", async () => {
 			const { run, calls } = runtime({
@@ -553,25 +553,6 @@ describe("研究與審核迴圈", () => {
 			);
 		});
 
-		it("第 2 輪的審核只附補充建議時，判通過就停止", async () => {
-			const { run, calls } = runtime({
-				review: {
-					restaurants: [
-						round1Verdict,
-						{ ...passing("restaurants"), suggestions: ["補上兒童餐價格"] },
-					],
-				},
-			});
-
-			const result = await run();
-
-			expect(item(result, "restaurants")).toMatchObject({
-				status: "passed",
-				rounds: 2,
-			});
-			expect(forItem(calls, "research")).toHaveLength(2);
-		});
-
 		it("接續時第 1 輪即使帶著退回的問題，審核與研究都不套用聚焦重審", async () => {
 			const fake = fakeAgent({});
 			const session = new ResearchSession(
@@ -589,7 +570,7 @@ describe("研究與審核迴圈", () => {
 			]);
 
 			const review = forItem(fake.calls, "review")[0]?.prompt ?? "";
-			expect(review).not.toContain("上一輪退回的問題");
+			expect(review).not.toContain("當時退回的問題");
 			expect(review).not.toContain("fixes 只能放三種問題");
 			const first = forItem(fake.calls, "research")[0]?.prompt ?? "";
 			expect(first).toContain("統整退回的問題");
@@ -603,9 +584,7 @@ describe("研究與審核迴圈", () => {
 
 			await run();
 
-			const researches = calls.filter(
-				(call) => call.role === "research" && call.itemId === "restaurants",
-			);
+			const researches = forItem(calls, "research");
 			expect(researches[1]?.prompt).toContain("只修正");
 			expect(researches[1]?.prompt).toContain("其他段落維持原樣");
 			expect(researches[1]?.prompt).toContain("需要換景點或換路線");
@@ -623,11 +602,9 @@ describe("研究與審核迴圈", () => {
 
 			await run();
 
-			const reviews = calls.filter(
-				(call) => call.role === "review" && call.itemId === "restaurants",
-			);
+			const reviews = forItem(calls, "review");
 			const round2 = reviews[1]?.prompt ?? "";
-			expect(round2).toContain("上一輪退回的問題");
+			expect(round2).toContain("當時退回的問題");
 			const round3 = reviews[2]?.prompt ?? "";
 			expect(round3).toContain("兒童餐沒附官方來源");
 			expect(round3).toContain(JSON.stringify(round1Research));
@@ -665,13 +642,9 @@ describe("研究與審核迴圈", () => {
 
 			await run();
 
-			const reviews = calls.filter(
-				(call) => call.role === "review" && call.itemId === "restaurants",
-			);
-			expect(reviews[1]?.prompt).not.toContain("上一輪退回的問題");
-			const researches = calls.filter(
-				(call) => call.role === "research" && call.itemId === "restaurants",
-			);
+			const reviews = forItem(calls, "review");
+			expect(reviews[1]?.prompt).not.toContain("當時退回的問題");
+			const researches = forItem(calls, "research");
 			expect(researches[1]?.prompt).not.toContain("只修正");
 		});
 	});

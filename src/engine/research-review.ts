@@ -285,6 +285,9 @@ export class ResearchSession {
 					};
 					const callAgentThisRound = (prompt: string, options: AgentOptions) =>
 						this.callAgent(prompt, options, thisRound);
+					// 格式錯誤時 problems 會換成新的錯誤訊息陣列，只有仍是基準當時退回的問題才算真正的重查
+					const isRetryOfReviewedResearch =
+						baseline !== null && problems === baseline.problems;
 					const researched: ValidationResult<"research"> = validate(
 						"research",
 						await callAgentThisRound(
@@ -295,7 +298,7 @@ export class ResearchSession {
 								last.research,
 								problems,
 								dependencies,
-								baseline !== null && problems === baseline.problems,
+								isRetryOfReviewedResearch,
 							),
 							{
 								label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -668,9 +671,9 @@ function reviewPrompt(
 		`審核標準：\n${item.rubric}`,
 		baseline
 			? [
-					`上一版研究結果（上一輪審核對象）：\n${JSON.stringify(baseline.research)}`,
-					`上一輪退回的問題：\n${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
-					"這是重審，請比對上一版與下方研究結果，找出這輪改了哪些地方，審核重點放在：上一輪退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
+					`最近一次審核的研究結果：\n${JSON.stringify(baseline.research)}`,
+					`當時退回的問題：\n${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
+					"這是重審，請比對最近一次審核的研究結果與下方研究結果，找出這輪改了哪些地方，審核重點放在：當時退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
 				].join("\n")
 			: "",
 		`研究結果：\n${JSON.stringify(research)}`,
@@ -690,7 +693,7 @@ function reviewPrompt(
 			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
 			...(baseline
 				? [
-						"重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放三種問題：(a) 上一輪退回、這輪沒修好的問題；(b) 這輪改動的地方的問題；(c) 沒改動、但違反需求（met: false）的內容。",
+						"重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放三種問題：(a) 當時退回、這輪沒修好的問題；(b) 這輪改動的地方的問題；(c) 沒改動、但違反需求（met: false）的內容。",
 						"研究員這輪換掉或新增的景點、路線算改動，照完整標準審（審核標準與上面 fixes 的完整分級）。",
 						"沒改動的地方，其他新發現的問題（例如官方查得到卻沒查、旺季人潮沒算、審核標準的細節）一律寫進 suggestions，不寫進 fixes；「不確定就判不通過」也不適用於這些地方。",
 					]
