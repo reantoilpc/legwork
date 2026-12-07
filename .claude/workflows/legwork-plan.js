@@ -7178,6 +7178,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         let problems = initialProblems;
         const ownerQuestions = /* @__PURE__ */ new Set();
         let previousVerdict = null;
+        let baseline = null;
+        let problemsFromVerdict = false;
         this.ledger.researching(item.id);
         try {
           for (let round = 1; round <= limits.maxRounds; round++) {
@@ -7196,7 +7198,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                   requirements,
                   last.research,
                   problems,
-                  dependencies
+                  dependencies,
+                  round > 1 && baseline !== null && problemsFromVerdict
                 ),
                 {
                   label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -7210,13 +7213,20 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (!researched.ok) {
               previousVerdict = null;
               problems = ["研究員沒有回傳符合格式的研究結果"];
+              problemsFromVerdict = false;
               continue;
             }
             const research = researched.value;
             last = { research, verdict: null };
             const reviewed = validateVerdict(
               await callAgentThisRound(
-                reviewPrompt(item, requirements, research, dependencies),
+                reviewPrompt(
+                  item,
+                  requirements,
+                  research,
+                  dependencies,
+                  round > 1 ? baseline : null
+                ),
                 {
                   label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
                   phase: "Research",
@@ -7228,6 +7238,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (!reviewed.ok) {
               previousVerdict = null;
               problems = ["審核員沒有回傳符合格式的審核結果"];
+              problemsFromVerdict = false;
               continue;
             }
             const verdict = reviewed.value;
@@ -7259,6 +7270,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
               ]);
             }
             problems = reviewProblems(verdict, unmet);
+            problemsFromVerdict = true;
+            baseline = { research, problems };
             if (round < limits.maxRounds && previousVerdict && !madeProgress(previousVerdict, verdict, requirements)) {
               runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
               return stuck(round, "no-progress", problems);
@@ -7417,7 +7430,7 @@ ${JSON.stringify(research)}`
   function requirementLines(requirements) {
     return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
   }
-  function researchPrompt(input, item, requirements, prior, problems, dependencies) {
+  function researchPrompt(input, item, requirements, prior, problems, dependencies, focusOnProblems) {
     return [
       `你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
       `研究重點：${item.researchBrief}`,
@@ -7433,11 +7446,12 @@ ${input.pack.lessons}` : "",
 ${JSON.stringify(prior)}` : "",
       problems.length > 0 ? `上一輪要修正的問題：
 ${problems.map((p) => `- ${p}`).join("\n")}` : "",
+      focusOnProblems ? "這是重查：只修正上一輪要修正的問題，其他段落維持原樣、不要重寫；只有問題本身需要換景點或換路線時才換。" : "",
       "每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
       "需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源，並照需求寫的退路安排；不要為了查不到的細節放棄排程。"
     ].filter(Boolean).join("\n\n");
   }
-  function reviewPrompt(item, requirements, research, dependencies) {
+  function reviewPrompt(item, requirements, research, dependencies, baseline) {
     return [
       `你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方的規則處理，不算不確定。`,
       dependencyBlock(dependencies, "研究結果要對得上這些安排"),
@@ -7445,6 +7459,14 @@ ${problems.map((p) => `- ${p}`).join("\n")}` : "",
 ${requirementLines(requirements)}`,
       `審核標準：
 ${item.rubric}`,
+      baseline ? [
+        `上一版研究結果（上一輪審核對象）：
+${JSON.stringify(baseline.research)}`,
+        `上一輪退回的問題：
+${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
+        "這是重審，請比對上一版與下方研究結果，找出這輪改了哪些地方，審核重點放在：上一輪退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
+        "沒有改動的地方：需求照樣每一條都要檢查；舊內容違反需求（met: false）仍然判不通過並寫進 fixes。其他新發現的問題（例如官方查得到卻沒查、旺季人潮沒算、審核標準的細節）寫進 suggestions，不寫進 fixes。"
+      ].join("\n") : "",
       `研究結果：
 ${JSON.stringify(research)}`,
       [

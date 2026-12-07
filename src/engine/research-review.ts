@@ -273,6 +273,10 @@ export class ResearchSession {
 			const ownerQuestions = new Set<string>();
 			// 上一輪的合格審核結果；那一輪格式不合格時為 null，不拿來比較進展
 			let previousVerdict: ReviewVerdict | null = null;
+			// 最近一次合格的審核結果、對應的研究結果與當時退回的問題；第 2 輪起聚焦重審用，格式不合格的輪次不更新
+			let baseline: ReviewBaseline | null = null;
+			// problems 是否來自合格的審核結果；格式錯誤的訊息不是要修正的內容
+			let problemsFromVerdict = false;
 			this.ledger.researching(item.id);
 			try {
 				for (let round = 1; round <= limits.maxRounds; round++) {
@@ -293,6 +297,7 @@ export class ResearchSession {
 								last.research,
 								problems,
 								dependencies,
+								round > 1 && baseline !== null && problemsFromVerdict,
 							),
 							{
 								label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -306,14 +311,21 @@ export class ResearchSession {
 					if (!researched.ok) {
 						previousVerdict = null;
 						problems = ["研究員沒有回傳符合格式的研究結果"];
+						problemsFromVerdict = false;
 						continue;
 					}
-					const research = researched.value;
+					const research: ResearchResult = researched.value;
 					last = { research, verdict: null };
 
 					const reviewed = validateVerdict(
 						await callAgentThisRound(
-							reviewPrompt(item, requirements, research, dependencies),
+							reviewPrompt(
+								item,
+								requirements,
+								research,
+								dependencies,
+								round > 1 ? baseline : null,
+							),
 							{
 								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 								phase: "Research",
@@ -325,6 +337,7 @@ export class ResearchSession {
 					if (!reviewed.ok) {
 						previousVerdict = null;
 						problems = ["審核員沒有回傳符合格式的審核結果"];
+						problemsFromVerdict = false;
 						continue;
 					}
 					const verdict = reviewed.value;
@@ -362,6 +375,8 @@ export class ResearchSession {
 						]);
 					}
 					problems = reviewProblems(verdict, unmet);
+					problemsFromVerdict = true;
+					baseline = { research, problems };
 					if (
 						round < limits.maxRounds &&
 						previousVerdict &&
@@ -582,6 +597,12 @@ function reviewProblems(
 	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
+/** 聚焦重審的比對基準：上一份合格審核對應的研究結果，與當時退回的問題。 */
+interface ReviewBaseline {
+	research: ResearchResult;
+	problems: string[];
+}
+
 /** 這個項目依賴的項目，已通過審核的研究結果。 */
 interface DependencyResearch {
 	item: ResearchItem;
@@ -613,6 +634,7 @@ function researchPrompt(
 	prior: ResearchResult | null,
 	problems: string[],
 	dependencies: DependencyResearch[],
+	focusOnProblems: boolean,
 ): string {
 	return [
 		`你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
@@ -627,6 +649,9 @@ function researchPrompt(
 		problems.length > 0
 			? `上一輪要修正的問題：\n${problems.map((p) => `- ${p}`).join("\n")}`
 			: "",
+		focusOnProblems
+			? "這是重查：只修正上一輪要修正的問題，其他段落維持原樣、不要重寫；只有問題本身需要換景點或換路線時才換。"
+			: "",
 		"每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
 		"需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源，並照需求寫的退路安排；不要為了查不到的細節放棄排程。",
 	]
@@ -639,12 +664,21 @@ function reviewPrompt(
 	requirements: Requirement[],
 	research: ResearchResult,
 	dependencies: DependencyResearch[],
+	baseline: ReviewBaseline | null,
 ): string {
 	return [
 		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方的規則處理，不算不確定。`,
 		dependencyBlock(dependencies, "研究結果要對得上這些安排"),
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
+		baseline
+			? [
+					`上一版研究結果（上一輪審核對象）：\n${JSON.stringify(baseline.research)}`,
+					`上一輪退回的問題：\n${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
+					"這是重審，請比對上一版與下方研究結果，找出這輪改了哪些地方，審核重點放在：上一輪退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
+					"沒有改動的地方：需求照樣每一條都要檢查；舊內容違反需求（met: false）仍然判不通過並寫進 fixes。其他新發現的問題（例如官方查得到卻沒查、旺季人潮沒算、審核標準的細節）寫進 suggestions，不寫進 fixes。",
+				].join("\n")
+			: "",
 		`研究結果：\n${JSON.stringify(research)}`,
 		[
 			"問題依下列分級寫進對應欄位，只有 fixes 與 questionsForOwner 會擋下通過：",
