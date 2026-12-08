@@ -273,6 +273,8 @@ export class ResearchSession {
 			const ownerQuestions = new Set<string>();
 			// 上一輪的合格審核結果；那一輪格式不合格時為 null，不拿來比較進展
 			let previousVerdict: ReviewVerdict | null = null;
+			// 最近一次合格審核對應的研究結果與當時退回的問題；第 1 輪開始時為 null，格式不合格的輪次不更新
+			let baseline: ReviewBaseline | null = null;
 			this.ledger.researching(item.id);
 			try {
 				for (let round = 1; round <= limits.maxRounds; round++) {
@@ -293,6 +295,7 @@ export class ResearchSession {
 								last.research,
 								problems,
 								dependencies,
+								baseline !== null,
 							),
 							{
 								label: `研究：${item.title}（${item.id}）第 ${round} 輪`,
@@ -305,15 +308,24 @@ export class ResearchSession {
 					last = { research: last.research, verdict: null };
 					if (!researched.ok) {
 						previousVerdict = null;
-						problems = ["研究員沒有回傳符合格式的研究結果"];
+						problems = withPendingFixes(
+							"研究員沒有回傳符合格式的研究結果",
+							baseline?.problems ?? initialProblems,
+						);
 						continue;
 					}
-					const research = researched.value;
+					const research: ResearchResult = researched.value;
 					last = { research, verdict: null };
 
 					const reviewed = validateVerdict(
 						await callAgentThisRound(
-							reviewPrompt(item, requirements, research, dependencies),
+							reviewPrompt(
+								item,
+								requirements,
+								research,
+								dependencies,
+								baseline,
+							),
 							{
 								label: `審核：${item.title}（${item.id}）第 ${round} 輪`,
 								phase: "Research",
@@ -324,7 +336,10 @@ export class ResearchSession {
 					);
 					if (!reviewed.ok) {
 						previousVerdict = null;
-						problems = ["審核員沒有回傳符合格式的審核結果"];
+						problems = withPendingFixes(
+							"審核員沒有回傳符合格式的審核結果",
+							baseline?.problems ?? initialProblems,
+						);
 						continue;
 					}
 					const verdict = reviewed.value;
@@ -362,6 +377,7 @@ export class ResearchSession {
 						]);
 					}
 					problems = reviewProblems(verdict, unmet);
+					baseline = { research, problems };
 					if (
 						round < limits.maxRounds &&
 						previousVerdict &&
@@ -582,6 +598,17 @@ function reviewProblems(
 	return ["審核員判定不通過，但沒有說明原因或修正意見"];
 }
 
+/** 格式錯誤的下一輪仍要修還沒解決的問題（最近一次審核退回的；沒有比對基準時是一開始帶進來的 initialProblems，例如統整退回、revise、接續、依賴項目重查），下一輪的審核會檢查它們。 */
+function withPendingFixes(formatError: string, pending: string[]): string[] {
+	return [formatError, ...pending];
+}
+
+/** 聚焦重審的比對基準：最近一次合格審核對應的研究結果，與當時退回的問題。 */
+interface ReviewBaseline {
+	research: ResearchResult;
+	problems: string[];
+}
+
 /** 這個項目依賴的項目，已通過審核的研究結果。 */
 interface DependencyResearch {
 	item: ResearchItem;
@@ -613,6 +640,7 @@ function researchPrompt(
 	prior: ResearchResult | null,
 	problems: string[],
 	dependencies: DependencyResearch[],
+	focusOnProblems: boolean,
 ): string {
 	return [
 		`你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
@@ -627,6 +655,9 @@ function researchPrompt(
 		problems.length > 0
 			? `上一輪要修正的問題：\n${problems.map((p) => `- ${p}`).join("\n")}`
 			: "",
+		focusOnProblems
+			? "這是重查：只修正上一輪要修正的問題，其他段落維持原樣、不要重寫；只有問題本身需要換景點或換路線時才換。"
+			: "",
 		"每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
 		"需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源，並照需求寫的退路安排；不要為了查不到的細節放棄排程。",
 	]
@@ -639,12 +670,20 @@ function reviewPrompt(
 	requirements: Requirement[],
 	research: ResearchResult,
 	dependencies: DependencyResearch[],
+	baseline: ReviewBaseline | null,
 ): string {
 	return [
 		`你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方的規則處理，不算不確定。`,
 		dependencyBlock(dependencies, "研究結果要對得上這些安排"),
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
+		baseline
+			? [
+					`最近一次審核的研究結果：\n${JSON.stringify(baseline.research)}`,
+					`當時退回的問題：\n${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
+					"這是重審，請比對最近一次審核的研究結果與下方研究結果，找出這輪改了哪些地方，審核重點放在：當時退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
+				].join("\n")
+			: "",
 		`研究結果：\n${JSON.stringify(research)}`,
 		[
 			"問題依下列分級寫進對應欄位，只有 fixes 與 questionsForOwner 會擋下通過：",
@@ -660,6 +699,13 @@ function reviewPrompt(
 			"- 要求研究員逐段查出官方本來沒公布的細節，不屬於 fixes。",
 			"需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時寫進 questionsForOwner，不自行判達成。",
 			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
+			...(baseline
+				? [
+						"重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放三種問題：(a) 當時退回、這輪沒修好的問題；(b) 這輪改動的地方的問題；(c) 沒改動、但違反需求（met: false）的內容。",
+						"研究員這輪換掉或新增的景點、路線算改動，照完整標準審（審核標準與上面 fixes 的完整分級）。",
+						"沒改動的地方，其他新發現的問題（例如官方查得到卻沒查、旺季人潮沒算、審核標準的細節）一律寫進 suggestions，不寫進 fixes；「不確定就判不通過」也不適用於這些地方。",
+					]
+				: []),
 		].join("\n"),
 	].join("\n\n");
 }
