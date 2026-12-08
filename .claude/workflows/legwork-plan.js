@@ -8089,6 +8089,11 @@ ${requirementLines2}`,
       `預算：${input.requirements.budget.amount} ${input.requirements.budget.currency}（${input.requirements.budget.covers}）`,
       `統整標準：
 ${input.pack.integratorRubric}`,
+      [
+        `各研究項目的審核標準（研究結果已照它通過審核）：
+${input.pack.items.map((item) => `- [${item.id}] ${item.rubric}`).join("\n")}`,
+        "研究項目的審核標準已接受、或列為寫進建議不退回的做法，不要寫進 gaps；只有違反需求、或讓行程跨項目衝突時才寫。"
+      ].join("\n"),
       `研究結果：
 ${JSON.stringify(research)}`,
       assumptionLines ? [
