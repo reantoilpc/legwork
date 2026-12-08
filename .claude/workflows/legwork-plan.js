@@ -8092,7 +8092,7 @@ ${input.pack.integratorRubric}`,
       [
         `各研究項目的審核標準（研究結果已照它通過審核）：
 ${input.pack.items.map((item) => `- [${item.id}] ${item.rubric}`).join("\n")}`,
-        "研究項目的審核標準已接受、或列為寫進建議不退回的做法，不要寫進 gaps；只有違反需求、或讓行程跨項目衝突時才寫。"
+        "研究項目的審核標準已接受、或列為寫進建議不退回的做法，不要寫進 gaps；這些做法只有在違反需求、統整標準或造成跨項目衝突時才寫。其他缺漏照下面 gaps 的規則處理。"
       ].join("\n"),
       `研究結果：
 ${JSON.stringify(research)}`,
@@ -8110,7 +8110,7 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
         "估計上限超過預算時，在 budgetSummary.overrunReason 寫明超出多少（上限減預算，附幣別）與為什麼超支；沒超過就不要填。"
       ].join("\n"),
       [
-        "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
+        "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路、研究項目審核標準接受的替代做法或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
         "需求文字可以有不同解讀時，照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排），並在相關段落的 provenance note 註明採用的解讀；嚴格解讀做不到才寫進 gaps。",
         "研究內容不足以解決的缺漏寫進 gaps，itemId 填該由哪個研究項目重查；無法歸屬單一項目時填「*」。",
         "適用全部項目（*）的需求沒被滿足時，請在 gaps 指定一個研究項目負責，並在 requirementId 填該需求 id。"
