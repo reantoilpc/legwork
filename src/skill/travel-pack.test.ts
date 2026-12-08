@@ -23,13 +23,16 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(result.ok ? [] : result.issues).toEqual([]);
 	});
 
-	it("有「景點與時段」與「交通」兩個研究項目，交通依賴景點", () => {
+	it("有「景點與時段」「交通」「餐廳」三個研究項目，交通與餐廳都依賴景點", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		expect(result.value.items.map((item) => item.id)).toEqual([
 			"sights",
 			"transport",
+			"restaurants",
 		]);
 		expect(find("transport").dependsOn).toEqual(["sights"]);
+		expect(find("restaurants").dependsOn).toEqual(["sights"]);
+		expect(find("restaurants").title).toBe("餐廳");
 		expect(find("sights").dependsOn).toBeUndefined();
 	});
 
@@ -128,5 +131,88 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			expect(text).toContain("當天景點以外另排的室內地點");
 			expect(text).toContain("室內景點本身不算備案");
 		}
+	});
+
+	it("餐廳的研究範圍：每天只選一家午餐與一家晚餐，在當天景點或住宿附近，不查早餐點心與備用餐廳", () => {
+		const brief = find("restaurants").researchBrief;
+		for (const keyword of [
+			"每天一家午餐與一家晚餐",
+			"當天排定景點或住宿附近",
+			"不查早餐、點心與備用餐廳",
+		]) {
+			expect(brief).toContain(keyword);
+		}
+	});
+
+	it("餐廳的研究員政策：Tabelog 只讀英文版個別店家頁、不批量、不逐字複製，讀不到就停止並改用替代來源", () => {
+		const brief = find("restaurants").researchBrief;
+		for (const keyword of [
+			"tabelog.com/en/",
+			"個別店家頁",
+			"不爬列表、不翻頁、不批量抓取",
+			"不逐字複製評論",
+			"讀取日期",
+			"403 或驗證頁就停止，不重試、不換方式繞過",
+			"Tabelog 無法讀取",
+			"Retty",
+			"Hot Pepper Gourmet",
+			"官方網站與官方社群",
+			"旅遊部落格",
+		]) {
+			expect(brief).toContain(keyword);
+		}
+		expect(brief).toContain("Google Maps 與一休不是必備來源");
+	});
+
+	it("餐廳的研究要點涵蓋刷評價檢查、來源矛盾、家庭條件與仍在營業的第二佐證", () => {
+		const brief = find("restaurants").researchBrief;
+		for (const keyword of [
+			"短期集中的五星評價",
+			"空泛的模板評論",
+			"送禮換評價",
+			"來源之間的矛盾照實並列",
+			"可否帶小孩、兒童椅、是否要預約、排隊時間、公休日",
+			"未取得",
+			"未列",
+			"不推估",
+			"第二個佐證",
+			"未確認",
+		]) {
+			expect(brief).toContain(keyword);
+		}
+	});
+
+	it("餐廳的審核只擋會讓行程走不通或來源不可信的問題，細節寫進建議（#19 的教訓）", () => {
+		const rubric = find("restaurants").rubric;
+		for (const keyword of [
+			"只有會讓行程走不通或資訊不可信的問題才不通過",
+			"(1) 某一天缺午餐或晚餐的餐廳",
+			"(2) 任一家餐廳可讀取且彼此獨立的來源少於 2 個",
+			"(3) 報告沒有明列 Tabelog 狀態（已讀取或無法讀取）",
+			"(4) 排定那天公休",
+			"(5) 仍在營業只靠「沒有閉店公告」",
+			"(6) 家庭條件",
+			"(7) 有刷評價跡象卻沒有標示",
+			"(8) 逐字複製評論",
+			"寫進建議，不退回",
+			"但符合 (1)～(8) 的仍不通過",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+		expect(rubric).toContain("Tabelog 不是必要來源");
+		expect(rubric).toContain("標為未確認");
+		expect(rubric).toContain("未取得");
+		expect(rubric).toContain("未列");
+		expect(rubric).toContain("不得推估");
+		expect(rubric).toContain("矛盾");
+		expect(rubric).toContain("金額要附幣別");
+		expect(rubric).not.toContain("(9)");
+	});
+
+	it("統整的標準：餐點採用餐廳項目，餐廳項目已涵蓋用餐時不當成缺口", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.integratorRubric;
+		expect(rubric).toContain("用餐採用餐廳項目");
+		expect(rubric).toContain("餐廳項目已涵蓋的用餐不要當成缺口");
 	});
 });
