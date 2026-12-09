@@ -1,0 +1,11 @@
+{
+	"summary": "擁有者提供的旅遊保險理賠電話，以需求編號當來源",
+	"entries": [
+		{
+			"name": "旅遊保險理賠電話",
+			"detail": "+886-2-0000-0000，由擁有者在需求清單提供",
+			"status": "verified",
+			"sources": [{ "requirementId": "insurance-phone" }]
+		}
+	]
+}

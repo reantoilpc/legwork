@@ -6,6 +6,7 @@ import {
 	Id,
 	type IssuePath,
 	NonEmptyText,
+	RequirementSource,
 	reportDuplicates,
 	reportRepeatedValues,
 	requireSourceWhenVerified,
@@ -105,9 +106,6 @@ const BudgetSummary = z
 	});
 
 const BookingSource = z.strictObject({ bookingId: Id });
-
-/** 擁有者在需求清單提供的資訊（例如旅遊保險理賠電話），id 對應需求編號。 */
-const RequirementSource = z.strictObject({ requirementId: Id });
 
 const Provenance = z
 	.strictObject({

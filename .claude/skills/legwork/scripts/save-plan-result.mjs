@@ -5974,6 +5974,7 @@ var Source = strictObject({
   url: WebLink,
   retrievedAt: Timestamp
 });
+var RequirementSource = strictObject({ requirementId: Id }).describe("擁有者在需求清單提供的資訊才用這種來源，填需求編號，不需要網址");
 function requireSourceWhenVerified(info, ctx) {
   if (info.status === "verified" && info.sources.length === 0) {
     ctx.addIssue({
@@ -6092,7 +6093,6 @@ var BudgetSummary = strictObject({
   }
 });
 var BookingSource = strictObject({ bookingId: Id });
-var RequirementSource = strictObject({ requirementId: Id });
 var Provenance = strictObject({
   status: _enum(["verified", "inferred", "unconfirmed"]),
   /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）與需求清單。 */
@@ -6505,7 +6505,7 @@ var ResearchEntry = strictObject({
   detail: NonEmptyText,
   // 研究員只區分查得到與推論的；「待確認」由複查流程在行程資料上標記
   status: _enum(["verified", "inferred"]),
-  sources: array(Source)
+  sources: array(union([Source, RequirementSource]))
 }).superRefine(requireSourceWhenVerified);
 var ResearchResult = strictObject({
   summary: NonEmptyText,

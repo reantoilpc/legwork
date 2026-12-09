@@ -609,6 +609,8 @@ describe("研究與審核迴圈", () => {
 
 			const second = forItem(fake.calls, "research")[1]?.prompt ?? "";
 			expect(second).toContain("研究員沒有回傳符合格式");
+			// 寫出哪個欄位不符，研究員才不會一再犯同樣的錯
+			expect(second).toContain("summary：");
 			expect(second).toContain("統整退回的問題");
 			expect(second).not.toContain("只修正");
 		});
@@ -839,12 +841,12 @@ describe("研究與審核迴圈", () => {
 			[
 				"研究員沒有回傳",
 				{ research: { restaurants: [null] } },
-				["研究員沒有回傳符合格式的研究結果"],
+				[expect.stringMatching(/^研究員沒有回傳符合格式的研究結果：/)],
 			],
 			[
 				"審核員沒有回傳",
 				{ review: { restaurants: [null] } },
-				["審核員沒有回傳符合格式的審核結果"],
+				[expect.stringMatching(/^審核員沒有回傳符合格式的審核結果：/)],
 			],
 			[
 				"審核員漏檢需求且沒有修正意見",
@@ -919,7 +921,10 @@ describe("研究與審核迴圈", () => {
 						itemId: "restaurants",
 						stopReason: "max-rounds",
 						questions: ["較早的問題", "最近的問題"],
-						problems: [expectedProblem, ...(third?.fixes ?? [])],
+						problems: [
+							expect.stringMatching(new RegExp(`^${expectedProblem}：`)),
+							...(third?.fixes ?? []),
+						],
 					},
 				]);
 			},
