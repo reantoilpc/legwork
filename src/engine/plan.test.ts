@@ -366,6 +366,20 @@ describe("統整", () => {
 		expect(prompt).toContain("provenance note 註明採用的解讀");
 		expect(prompt).toContain("嚴格解讀做不到才寫進 gaps");
 	});
+
+	it("統整員看得到各研究項目的審核標準，標準已接受或列為寫進建議的做法不寫進 gaps（sandbox16 統整員退回交通標準明文接受的估算）", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("[restaurants] 可帶小孩");
+		expect(prompt).toContain("[lodging] 離車站近");
+		expect(prompt).toContain(
+			"研究項目的審核標準已接受、或列為寫進建議不退回的做法，不要寫進 gaps；這些做法只有在違反需求、統整標準或造成跨項目衝突時才寫",
+		);
+		expect(prompt).toContain("研究項目審核標準接受且不違反需求文字的替代做法");
+	});
 });
 
 function assuming(itemId: string, assumptions: string[]): ReviewVerdict {
