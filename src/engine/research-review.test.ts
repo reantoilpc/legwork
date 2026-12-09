@@ -609,7 +609,6 @@ describe("研究與審核迴圈", () => {
 
 			const second = forItem(fake.calls, "research")[1]?.prompt ?? "";
 			expect(second).toContain("研究員沒有回傳符合格式");
-			// 寫出哪個欄位不符，研究員才不會一再犯同樣的錯
 			expect(second).toContain("summary：");
 			expect(second).toContain("統整退回的問題");
 			expect(second).not.toContain("只修正");
@@ -841,7 +840,7 @@ describe("研究與審核迴圈", () => {
 			[
 				"研究員沒有回傳",
 				{ research: { restaurants: [null] } },
-				[expect.stringContaining("研究員沒有回傳符合格式的研究結果：")],
+				[expect.stringContaining("研究員沒有回傳符合格式的研究結果，")],
 			],
 			[
 				"審核員沒有回傳",

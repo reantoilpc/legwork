@@ -536,7 +536,7 @@ function unmetRequirements(
 
 // 研究員只看得到退回的問題，沒寫出是哪個欄位不符，它會一再犯同樣的錯（#22 沙箱實跑）
 function researchFormatFailure(issues: ContractIssue[]): string {
-	return `研究員沒有回傳符合格式的研究結果：\n${formatIssueList(issues)}`;
+	return `研究員沒有回傳符合格式的研究結果，驗證錯誤（欄位路徑：訊息）：\n${formatIssueList(issues)}`;
 }
 
 /**

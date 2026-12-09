@@ -7386,7 +7386,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return requirements.filter((requirement) => !met.has(requirement.id));
   }
   function researchFormatFailure(issues) {
-    return `研究員沒有回傳符合格式的研究結果：
+    return `研究員沒有回傳符合格式的研究結果，驗證錯誤（欄位路徑：訊息）：
 ${formatIssueList(issues)}`;
   }
   function validateVerdict(raw) {
