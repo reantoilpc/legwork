@@ -6,6 +6,7 @@ import {
 	Id,
 	type IssuePath,
 	NonEmptyText,
+	RequirementSource,
 	reportDuplicates,
 	reportRepeatedValues,
 	requireSourceWhenVerified,
@@ -109,8 +110,8 @@ const BookingSource = z.strictObject({ bookingId: Id });
 const Provenance = z
 	.strictObject({
 		status: z.enum(["verified", "inferred", "unconfirmed"]),
-		/** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
-		sources: z.array(z.union([Source, BookingSource])),
+		/** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）與需求清單。 */
+		sources: z.array(z.union([Source, BookingSource, RequirementSource])),
 		note: NonEmptyText.optional(),
 		/** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
 		assumptionIds: z.array(Id).optional(),

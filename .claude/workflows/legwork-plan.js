@@ -6318,6 +6318,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     url: WebLink,
     retrievedAt: Timestamp
   });
+  var RequirementSource = strictObject({ requirementId: Id }).describe("擁有者在需求清單提供的資訊才用這種來源，填需求編號，不需要網址");
   function requireSourceWhenVerified(info, ctx) {
     if (info.status === "verified" && info.sources.length === 0) {
       ctx.addIssue({
@@ -6438,8 +6439,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var BookingSource = strictObject({ bookingId: Id });
   var Provenance = strictObject({
     status: _enum(["verified", "inferred", "unconfirmed"]),
-    /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
-    sources: array(union([Source, BookingSource])),
+    /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）與需求清單。 */
+    sources: array(union([Source, BookingSource, RequirementSource])),
     note: NonEmptyText.optional(),
     /** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
     assumptionIds: array(Id).optional()
@@ -6848,7 +6849,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     detail: NonEmptyText,
     // 研究員只區分查得到與推論的；「待確認」由複查流程在行程資料上標記
     status: _enum(["verified", "inferred"]),
-    sources: array(Source)
+    sources: array(union([Source, RequirementSource]))
   }).superRefine(requireSourceWhenVerified);
   var ResearchResult = strictObject({
     summary: NonEmptyText,
@@ -7212,7 +7213,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (!researched.ok) {
               previousVerdict = null;
               problems = withPendingFixes(
-                "研究員沒有回傳符合格式的研究結果",
+                researchFormatFailure(researched.issues),
                 baseline?.problems ?? initialProblems
               );
               continue;
@@ -7384,6 +7385,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
     return requirements.filter((requirement) => !met.has(requirement.id));
   }
+  function researchFormatFailure(issues) {
+    return `研究員沒有回傳符合格式的研究結果，驗證錯誤（欄位路徑：訊息）：
+${formatIssueList(issues)}`;
+  }
   function validateVerdict(raw) {
     const result = validate2("verdict", raw);
     if (result.ok || !isClaimingPass(raw)) return result;
@@ -7464,6 +7469,7 @@ ${problems.map((p) => `- ${p}`).join("\n")}` : "",
 ${requirementLines(requirements)}`,
       `審核標準：
 ${item.rubric}`,
+      "這個項目不涉及、研究結果也沒有違反的需求（例如沒有午睡安排的項目遇到午睡時段的需求），該條 check 判 met: true，evidence 寫「本項目不涉及」。",
       baseline ? [
         `最近一次審核的研究結果：
 ${JSON.stringify(baseline.research)}`,
@@ -7886,6 +7892,9 @@ ${formatIssueList(issues)}`,
         itemId: "*",
         problem
       })),
+      ...unknownRequirementSources(input.requirements, result.itinerary).map(
+        (problem) => ({ itemId: "*", problem })
+      ),
       ...budgetProblems(input.requirements.budget, result.itinerary).map(
         (problem) => ({ itemId: "*", problem })
       )
@@ -7981,6 +7990,27 @@ ${formatIssueList(issues)}`,
   function suggestionIdClashes(items, itinerary) {
     const reserved = new Set(suggestionIds(items));
     return itinerary.todos.filter((todo) => reserved.has(todo.id)).map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
+  }
+  function unknownRequirementSources(requirements, itinerary) {
+    const known = new Set(requirements.requirements.map(({ id }) => id));
+    const problems = [];
+    forEachProvenance(itinerary, (provenance, path) => {
+      provenance.sources.forEach((source, index) => {
+        if ("requirementId" in source && !known.has(source.requirementId)) {
+          const where = [
+            ...path,
+            "provenance",
+            "sources",
+            index,
+            "requirementId"
+          ];
+          problems.push(
+            `找不到需求「${source.requirementId}」（${where.join(".")}）`
+          );
+        }
+      });
+    });
+    return problems;
   }
   function budgetProblems(budget, itinerary) {
     const summary = itinerary.budgetSummary;
@@ -8102,6 +8132,7 @@ ${assumptionLines}`,
         "同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
         "依賴假設的資訊（每天行程、practicalInfo 的預算或其他地方都一樣）在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼，不可標 inferred；標 inferred 的資訊不填 assumptionIds。"
       ].join("\n") : "",
+      "擁有者在需求清單提供的資訊（例如旅遊保險理賠電話）放進行程時，provenance.sources 填 { requirementId: 需求編號 }（不是網址），status 可以標 verified；需求編號必須存在於上面的需求清單。",
       reservedTodoIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}` : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",

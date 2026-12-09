@@ -23,13 +23,19 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(result.ok ? [] : result.issues).toEqual([]);
 	});
 
-	it("有「景點與時段」「交通」「餐廳」三個研究項目，交通與餐廳都依賴景點", () => {
+	it("有景點、交通、餐廳、購物、實用資訊、天氣六個研究項目，購物依賴景點與餐廳、實用資訊依賴景點、天氣不依賴", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		expect(result.value.items.map((item) => item.id)).toEqual([
 			"sights",
 			"transport",
 			"restaurants",
+			"shopping",
+			"practical",
+			"weather",
 		]);
+		expect(find("shopping").dependsOn).toEqual(["sights", "restaurants"]);
+		expect(find("practical").dependsOn).toEqual(["sights"]);
+		expect(find("weather").dependsOn).toBeUndefined();
 		expect(find("transport").dependsOn).toEqual(["sights"]);
 		expect(find("restaurants").dependsOn).toEqual(["sights"]);
 		expect(find("restaurants").title).toBe("餐廳");
@@ -256,5 +262,120 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(rubric).toContain(
 			"午餐與晚餐採用餐廳項目的結果，刷評價有疑慮或仍在營業未確認的店，要在該餐的說明寫明；早餐、點心與餐廳項目列為不用查的那一餐都不查，不要當成缺口，這些餐費可以概估並註明是估算",
 		);
+	});
+
+	it("問卷新增購物清單與旅遊保險理賠電話，兩題都是選填", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const questions = new Map(
+			result.value.intakeQuestions.map((q) => [q.id, q.text]),
+		);
+		expect(questions.get("shopping-list")).toContain("購物清單");
+		expect(questions.get("shopping-list")).toContain("沒有就不查");
+		expect(questions.get("insurance-phone")).toContain("旅遊保險");
+		expect(questions.get("insurance-phone")).toContain("沒有可以略過");
+	});
+
+	it("購物：沒有購物清單就不查並寫明，清單裡排不進行程的店列為有空再去且不動景點時段，不壓縮午睡、用餐與回住宿", () => {
+		const { researchBrief, rubric } = find("shopping");
+		for (const keyword of [
+			"需求沒有購物清單，不查",
+			"有空再去",
+			"附近的已排定景點或區域",
+			"概略所需時間",
+			"不更動景點的時段",
+			"午睡、用餐與回住宿",
+			"kind 為 shopping",
+			"沒有來源營業時間的店只能列為「有空再去」，不排進時間軸，並建議出發前確認",
+			"需求有提到推嬰兒車或行動不便時，加上嬰兒車能否推進店內與無階梯動線，查不到寫「未取得」並寫出不違反需求的替代做法，需求沒提到就不查",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"只有會讓行程走不通或資訊不可信的問題才不通過",
+			"需求沒有購物清單而寫「需求沒有購物清單，不查」不算缺漏",
+			"以下寫進建議，不退回，但符合 (1)～(5) 的仍不通過",
+			"(1) 排進時間軸的店沒有營業時間來源",
+			"有空再去的店查不到營業時間寫「未取得」可以接受",
+			"(5) 需求有提到推嬰兒車或行動不便時，店家沒有寫嬰兒車能否推進店內與無階梯動線",
+			"以研究員記錄的讀取結果為準，審核員自己讀不到某個網址不據此退回",
+			"(2) 更動了景點的時段",
+			"(3) 購物壓縮到午睡、用餐或回住宿的時限",
+			"(4) 排不進行程的店沒有寫附近的已排定景點或區域與概略所需時間",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("實用資訊：醫療只限住宿附近一家兒科與一家夜間急診，地址未知不編造，擁有者提供的資訊用需求編號當來源，每項附來源", () => {
+		const { researchBrief, rubric } = find("practical");
+		for (const keyword of [
+			"住宿與每個排定景點的當地語言地址",
+			"住宿附近的 1 家兒科診所與 1 家夜間急診",
+			"營業時間、電話、當地語言地址",
+			"本國駐當地的代表處",
+			"依需求判斷本國，不要寫死",
+			"當地緊急電話",
+			"待擁有者提供",
+			"不編造地址",
+			"category 為 insurance",
+			"來源填 { requirementId: 需求編號 }",
+			"不需要網址，可以標 verified",
+			"查不到寫「未取得」並寫出試過的來源",
+			"每一項都附來源",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"只有會讓行程走不通或資訊不可信的問題才不通過",
+			"(1) 任何一項沒有來源（擁有者在需求提供的資訊以需求編號當來源即可，不需要網址；",
+			"以研究員記錄的讀取結果為準，審核員自己讀不到某個網址不據此退回）",
+			"查不到的當地地址寫「未取得」並寫出試過的來源",
+			"(2) 編造住宿的確切地址",
+			"(3) 缺住宿附近的兒科或夜間急診",
+			"(4) 缺代表處或當地緊急電話",
+			"(5) 缺住宿或任一排定景點的當地語言地址",
+			"(6) 擁有者在需求提供的資訊沒有放進來，或來源沒有填需求編號",
+			"以下寫進建議，不退回，但符合 (1)～(6) 的仍不通過",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("天氣：查該期間的歷年氣候與穿著建議，附氣象來源，不查每日預報", () => {
+		const { researchBrief, rubric } = find("weather");
+		for (const keyword of [
+			"平均最高溫與最低溫",
+			"降雨量或雨天數",
+			"穿著建議",
+			"每日預報不在這個項目",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"只有會讓行程走不通或資訊不可信的問題才不通過：(1)",
+			"網址與讀取日期",
+			"以下寫進建議，不退回，但符合 (1)～(3) 的仍不通過",
+			"以研究員記錄的讀取結果為準，審核員自己讀不到某個網址不據此退回",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("統整的標準：購物選項、實用資訊、每日氣候天氣各採對應項目的結果，查不到或不查的不當成缺口", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.integratorRubric;
+		for (const keyword of [
+			"購物地點的移動時間採用購物項目的估算",
+			"購物項目只有排得進既有空檔的店才放進時間軸（kind 為 shopping）",
+			"practicalInfo 採用實用資訊項目的結果",
+			"擁有者提供的資訊來源填 requirementId",
+			"每天的 weather 採用天氣項目的結果，kind 為 climate",
+			"有空再去的選項寫進附近景點的 note，只有區域而沒有附近的已排定景點時，寫進當天時間軸中離該區域最近（地理位置）的那一筆的 note",
+			"購物清單的每一項都已排進時間軸或列為有空再去（寫明附近景點或區域與所需時間）就算涵蓋，不是缺口",
+			"購物地點的無階梯動線或路線問題退回購物項目，不退回交通項目（交通只研究景點的路線）",
+			"列為不查的項目不要當成缺口",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
 	});
 });

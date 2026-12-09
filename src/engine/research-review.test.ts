@@ -474,6 +474,17 @@ describe("研究與審核迴圈", () => {
 		});
 	});
 
+	it("審核員提示詞要求項目不涉及且未違反的需求判 met: true 並寫「本項目不涉及」", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "review")?.prompt;
+		expect(prompt).toContain(
+			"該條 check 判 met: true，evidence 寫「本項目不涉及」",
+		);
+	});
+
 	it("審核員提示詞要求需求可有不同解讀時照字面與擁有者原意判斷、不選寬鬆解讀，真的分不清楚寫進 questionsForOwner", async () => {
 		const { run, calls } = runtime();
 
@@ -598,6 +609,7 @@ describe("研究與審核迴圈", () => {
 
 			const second = forItem(fake.calls, "research")[1]?.prompt ?? "";
 			expect(second).toContain("研究員沒有回傳符合格式");
+			expect(second).toContain("summary：");
 			expect(second).toContain("統整退回的問題");
 			expect(second).not.toContain("只修正");
 		});
@@ -828,7 +840,7 @@ describe("研究與審核迴圈", () => {
 			[
 				"研究員沒有回傳",
 				{ research: { restaurants: [null] } },
-				["研究員沒有回傳符合格式的研究結果"],
+				[expect.stringContaining("研究員沒有回傳符合格式的研究結果，")],
 			],
 			[
 				"審核員沒有回傳",
@@ -908,7 +920,10 @@ describe("研究與審核迴圈", () => {
 						itemId: "restaurants",
 						stopReason: "max-rounds",
 						questions: ["較早的問題", "最近的問題"],
-						problems: [expectedProblem, ...(third?.fixes ?? [])],
+						problems: [
+							expect.stringContaining(expectedProblem),
+							...(third?.fixes ?? []),
+						],
 					},
 				]);
 			},

@@ -1,5 +1,10 @@
 import * as z from "zod";
-import { NonEmptyText, requireSourceWhenVerified, Source } from "./common.js";
+import {
+	NonEmptyText,
+	RequirementSource,
+	requireSourceWhenVerified,
+	Source,
+} from "./common.js";
 
 const ResearchEntry = z
 	.strictObject({
@@ -8,7 +13,7 @@ const ResearchEntry = z
 		detail: NonEmptyText,
 		// 研究員只區分查得到與推論的；「待確認」由複查流程在行程資料上標記
 		status: z.enum(["verified", "inferred"]),
-		sources: z.array(Source),
+		sources: z.array(z.union([Source, RequirementSource])),
 	})
 	.superRefine(requireSourceWhenVerified);
 

@@ -8,7 +8,7 @@ import {
 	validate,
 } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
-import type { Itinerary } from "../contracts/itinerary.js";
+import { forEachProvenance, type Itinerary } from "../contracts/itinerary.js";
 import type {
 	Requirement,
 	RequirementList,
@@ -278,6 +278,9 @@ function reviewIntegration(
 			itemId: "*",
 			problem,
 		})),
+		...unknownRequirementSources(input.requirements, result.itinerary).map(
+			(problem) => ({ itemId: "*", problem }),
+		),
 		...budgetProblems(input.requirements.budget, result.itinerary).map(
 			(problem) => ({ itemId: "*", problem }),
 		),
@@ -411,6 +414,32 @@ function suggestionIdClashes(
 	return itinerary.todos
 		.filter((todo) => reserved.has(todo.id))
 		.map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
+}
+
+/** 來源引用的需求編號要存在於需求清單；行程契約只看得到行程本身，這裡才能比對。 */
+function unknownRequirementSources(
+	requirements: RequirementList,
+	itinerary: Itinerary,
+): string[] {
+	const known = new Set(requirements.requirements.map(({ id }) => id));
+	const problems: string[] = [];
+	forEachProvenance(itinerary, (provenance, path) => {
+		provenance.sources.forEach((source, index) => {
+			if ("requirementId" in source && !known.has(source.requirementId)) {
+				const where = [
+					...path,
+					"provenance",
+					"sources",
+					index,
+					"requirementId",
+				];
+				problems.push(
+					`找不到需求「${source.requirementId}」（${where.join(".")}）`,
+				);
+			}
+		});
+	});
+	return problems;
 }
 
 /**
@@ -571,6 +600,7 @@ function integrationPrompt(
 					"依賴假設的資訊（每天行程、practicalInfo 的預算或其他地方都一樣）在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼，不可標 inferred；標 inferred 的資訊不填 assumptionIds。",
 				].join("\n")
 			: "",
+		"擁有者在需求清單提供的資訊（例如旅遊保險理賠電話）放進行程時，provenance.sources 填 { requirementId: 需求編號 }（不是網址），status 可以標 verified；需求編號必須存在於上面的需求清單。",
 		reservedTodoIds.length > 0
 			? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}`
 			: "",

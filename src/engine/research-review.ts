@@ -1,5 +1,7 @@
 import type { Assumption, ReviewAssumption } from "../contracts/assumption.js";
 import {
+	type ContractIssue,
+	formatIssueList,
 	toWorkflowSchema,
 	type ValidationResult,
 	validate,
@@ -309,7 +311,7 @@ export class ResearchSession {
 					if (!researched.ok) {
 						previousVerdict = null;
 						problems = withPendingFixes(
-							"研究員沒有回傳符合格式的研究結果",
+							researchFormatFailure(researched.issues),
 							baseline?.problems ?? initialProblems,
 						);
 						continue;
@@ -532,6 +534,11 @@ function unmetRequirements(
 	return requirements.filter((requirement) => !met.has(requirement.id));
 }
 
+// 研究員只看得到退回的問題，沒寫出是哪個欄位不符，它會一再犯同樣的錯（#22 沙箱實跑）
+function researchFormatFailure(issues: ContractIssue[]): string {
+	return `研究員沒有回傳符合格式的研究結果，驗證錯誤（欄位路徑：訊息）：\n${formatIssueList(issues)}`;
+}
+
 /**
  * 審核員自稱通過本來就不算數。實測（#13）審核員常判通過卻附上修正意見或問題，
  * 契約只對通過另加一致性規則；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取，保留修正意見與問題。
@@ -677,6 +684,7 @@ function reviewPrompt(
 		dependencyBlock(dependencies, "研究結果要對得上這些安排"),
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
+		"這個項目不涉及、研究結果也沒有違反的需求（例如沒有午睡安排的項目遇到午睡時段的需求），該條 check 判 met: true，evidence 寫「本項目不涉及」。",
 		baseline
 			? [
 					`最近一次審核的研究結果：\n${JSON.stringify(baseline.research)}`,
