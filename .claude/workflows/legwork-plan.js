@@ -7177,6 +7177,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const dependencies = dependencyResearch(item);
         let last = { research: prior, verdict: null };
         let problems = initialProblems;
+        const rerunReasons = prior !== null ? initialProblems : [];
         const ownerQuestions = /* @__PURE__ */ new Set();
         let previousVerdict = null;
         let baseline = null;
@@ -7198,6 +7199,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                   requirements,
                   last.research,
                   problems,
+                  rerunReasons,
                   dependencies,
                   baseline !== null
                 ),
@@ -7226,6 +7228,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                   item,
                   requirements,
                   research,
+                  rerunReasons,
                   dependencies,
                   baseline
                 ),
@@ -7440,7 +7443,13 @@ ${JSON.stringify(research)}`
   function requirementLines(requirements) {
     return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
   }
-  function researchPrompt(input, item, requirements, prior, problems, dependencies, focusOnProblems) {
+  function rerunReasonBlock(rerunReasons) {
+    if (rerunReasons.length === 0) return "";
+    return `這次重查的原因（統整或擁有者退回）：
+${rerunReasons.map((p) => `- ${p}`).join("\n")}`;
+  }
+  function researchPrompt(input, item, requirements, prior, problems, rerunReasons, dependencies, focusOnProblems) {
+    const otherProblems = problems.filter((p) => !rerunReasons.includes(p));
     return [
       `你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
       `研究重點：${item.researchBrief}`,
@@ -7454,14 +7463,16 @@ ${requirementLines(requirements)}`,
 ${input.pack.lessons}` : "",
       prior ? `上一版研究結果：
 ${JSON.stringify(prior)}` : "",
-      problems.length > 0 ? `上一輪要修正的問題：
-${problems.map((p) => `- ${p}`).join("\n")}` : "",
+      rerunReasonBlock(rerunReasons),
+      rerunReasons.length > 0 ? "重查原因裡寫明的限制條件（地點範圍、時段、要接上的前後行程）不能違反；限制內確實找不到時，照實寫明試過什麼，不要越界另找。" : "",
+      otherProblems.length > 0 ? `上一輪要修正的問題：
+${otherProblems.map((p) => `- ${p}`).join("\n")}` : "",
       focusOnProblems ? "這是重查：只修正上一輪要修正的問題，其他段落維持原樣、不要重寫；只有問題本身需要換景點或換路線時才換。" : "",
       "每個主張附來源網址與擷取時間；查不到來源的標為 inferred，不可捏造。",
       "需求的達成要靠官方沒公布的資訊時，寫明試過哪些來源，並照需求寫的退路安排；不要為了查不到的細節放棄排程。"
     ].filter(Boolean).join("\n\n");
   }
-  function reviewPrompt(item, requirements, research, dependencies, baseline) {
+  function reviewPrompt(item, requirements, research, rerunReasons, dependencies, baseline) {
     return [
       `你是審核員一號，審核「${item.title}」的研究結果。預設立場是挑錯，不確定就判不通過；官方沒公布的資訊依下方的規則處理，不算不確定。`,
       dependencyBlock(dependencies, "研究結果要對得上這些安排"),
@@ -7470,6 +7481,8 @@ ${requirementLines(requirements)}`,
       `審核標準：
 ${item.rubric}`,
       "這個項目不涉及、研究結果也沒有違反的需求（例如沒有午睡安排的項目遇到午睡時段的需求），該條 check 判 met: true，evidence 寫「本項目不涉及」。",
+      rerunReasonBlock(rerunReasons),
+      rerunReasons.length > 0 ? "這是退回重查：檢查重查原因有沒有修好、原因裡寫明的限制條件（地點範圍、時段、要接上的前後行程）有沒有被遵守；沒修好或越界的結果寫進 fixes。研究員照實寫明在限制內找不到符合的結果時，不要寫進 fixes，寫進 questionsForOwner 讓擁有者決定。" : "",
       baseline ? [
         `最近一次審核的研究結果：
 ${JSON.stringify(baseline.research)}`,
@@ -8144,6 +8157,7 @@ ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",
         "coveredRequirementIds 只列行程確實滿足的需求；例外：需求只差官方沒公布的資訊、而行程已照需求寫的退路、研究項目審核標準接受且不違反需求文字的替代做法或審核的待確認假設安排時，也算涵蓋，列進 coveredRequirementIds、不寫進 gaps，並在相關段落的 provenance status 標 unconfirmed、note 說明待確認什麼；有對應的審核假設時，先照上面的規則合併成 itinerary.assumptions，assumptionIds 填合併後的 itinerary.assumptions id（不是審核假設編號）；不要自己新增沒有來源的 itinerary.assumptions。行程明確違反需求時，仍要寫進 gaps。",
         "需求文字可以有不同解讀時，照比較嚴格、對擁有者比較保守的解讀安排（例如雨天備案就每天另排），並在相關段落的 provenance note 註明採用的解讀；嚴格解讀做不到才寫進 gaps。",
         "研究內容不足以解決的缺漏寫進 gaps，itemId 填該由哪個研究項目重查；無法歸屬單一項目時填「*」。",
+        "缺漏要求項目改地點或時間時，problem 要寫明重查必須遵守的限制條件（地點範圍、可用時段、要接上的前後行程）；越界的重查結果會被退回。",
         "適用全部項目（*）的需求沒被滿足時，請在 gaps 指定一個研究項目負責，並在 requirementId 填該需求 id。"
       ].join("\n")
     ].filter(Boolean).join("\n\n");

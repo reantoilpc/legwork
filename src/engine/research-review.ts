@@ -271,6 +271,8 @@ export class ResearchSession {
 			const dependencies = dependencyResearch(item);
 			let last: LastAttempt = { research: prior, verdict: null };
 			let problems = initialProblems;
+			// 重查原因整個項目迴圈都保留；第 2 輪起 problems 換成審核員自己的問題，不留著就會丟掉統整員寫的限制條件
+			const rerunReasons = prior !== null ? initialProblems : [];
 			// 要問擁有者的問題重查也解決不了，各輪的都要留到最後
 			const ownerQuestions = new Set<string>();
 			// 上一輪的合格審核結果；那一輪格式不合格時為 null，不拿來比較進展
@@ -296,6 +298,7 @@ export class ResearchSession {
 								requirements,
 								last.research,
 								problems,
+								rerunReasons,
 								dependencies,
 								baseline !== null,
 							),
@@ -325,6 +328,7 @@ export class ResearchSession {
 								item,
 								requirements,
 								research,
+								rerunReasons,
 								dependencies,
 								baseline,
 							),
@@ -640,15 +644,22 @@ function requirementLines(requirements: Requirement[]): string {
 	return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
 }
 
+function rerunReasonBlock(rerunReasons: string[]): string {
+	if (rerunReasons.length === 0) return "";
+	return `這次重查的原因（統整或擁有者退回）：\n${rerunReasons.map((p) => `- ${p}`).join("\n")}`;
+}
+
 function researchPrompt(
 	input: ResearchReviewInput,
 	item: ResearchItem,
 	requirements: Requirement[],
 	prior: ResearchResult | null,
 	problems: string[],
+	rerunReasons: string[],
 	dependencies: DependencyResearch[],
 	focusOnProblems: boolean,
 ): string {
+	const otherProblems = problems.filter((p) => !rerunReasons.includes(p));
 	return [
 		`你是研究員，負責「${item.title}」。現在時間：${input.now}。`,
 		`研究重點：${item.researchBrief}`,
@@ -659,8 +670,12 @@ function researchPrompt(
 		`必須滿足的需求：\n${requirementLines(requirements)}`,
 		input.pack.lessons ? `過去的教訓：\n${input.pack.lessons}` : "",
 		prior ? `上一版研究結果：\n${JSON.stringify(prior)}` : "",
-		problems.length > 0
-			? `上一輪要修正的問題：\n${problems.map((p) => `- ${p}`).join("\n")}`
+		rerunReasonBlock(rerunReasons),
+		rerunReasons.length > 0
+			? "重查原因裡寫明的限制條件（地點範圍、時段、要接上的前後行程）不能違反；限制內確實找不到時，照實寫明試過什麼，不要越界另找。"
+			: "",
+		otherProblems.length > 0
+			? `上一輪要修正的問題：\n${otherProblems.map((p) => `- ${p}`).join("\n")}`
 			: "",
 		focusOnProblems
 			? "這是重查：只修正上一輪要修正的問題，其他段落維持原樣、不要重寫；只有問題本身需要換景點或換路線時才換。"
@@ -676,6 +691,7 @@ function reviewPrompt(
 	item: ResearchItem,
 	requirements: Requirement[],
 	research: ResearchResult,
+	rerunReasons: string[],
 	dependencies: DependencyResearch[],
 	baseline: ReviewBaseline | null,
 ): string {
@@ -685,6 +701,10 @@ function reviewPrompt(
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
 		"這個項目不涉及、研究結果也沒有違反的需求（例如沒有午睡安排的項目遇到午睡時段的需求），該條 check 判 met: true，evidence 寫「本項目不涉及」。",
+		rerunReasonBlock(rerunReasons),
+		rerunReasons.length > 0
+			? "這是退回重查：檢查重查原因有沒有修好、原因裡寫明的限制條件（地點範圍、時段、要接上的前後行程）有沒有被遵守；沒修好或越界的結果寫進 fixes。研究員照實寫明在限制內找不到符合的結果時，不要寫進 fixes，寫進 questionsForOwner 讓擁有者決定。"
+			: "",
 		baseline
 			? [
 					`最近一次審核的研究結果：\n${JSON.stringify(baseline.research)}`,

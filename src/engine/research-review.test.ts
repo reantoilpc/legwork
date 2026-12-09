@@ -782,6 +782,80 @@ describe("研究與審核迴圈", () => {
 		}
 	});
 
+	describe("退回重查的原因與限制條件（#94）", () => {
+		const reason =
+			"午餐請改在東京玩具美術館到四谷三丁目之間，要接上 13:00 午睡";
+		const prior: ResearchResult = { summary: "上一版研究摘要", entries: [] };
+		const forItem = (
+			calls: ReturnType<typeof runtime>["calls"],
+			role: string,
+		) =>
+			calls.filter(
+				(call) => call.role === role && call.itemId === "restaurants",
+			);
+		const rerun = async (script: Script) => {
+			const fake = fakeAgent(script);
+			const session = new ResearchSession(
+				{ agent: fake.agent, parallel, log: () => {} },
+				baseInput,
+				defaultLimits,
+			);
+			const target = session
+				.allItems()
+				.find((entry) => entry.item.id === "restaurants");
+			if (!target) throw new Error("沒有 restaurants");
+			await session.research([{ ...target, problems: [reason], prior }]);
+			return fake.calls;
+		};
+		const twoRounds: Script = {
+			review: {
+				restaurants: [
+					failing("restaurants", { fixes: ["兒童餐沒附官方來源"] }),
+					passing("restaurants"),
+				],
+			},
+		};
+		const count = (text: string, part: string) => text.split(part).length - 1;
+
+		it("研究提示詞每一輪都帶重查原因與限制條件的規定，第 1 輪不重複列同一條原因", async () => {
+			const calls = await rerun(twoRounds);
+
+			const prompts = forItem(calls, "research").map((call) => call.prompt);
+			expect(prompts).toHaveLength(2);
+			for (const prompt of prompts) {
+				expect(prompt).toContain("這次重查的原因");
+				expect(prompt).toContain(reason);
+				expect(prompt).toContain("不能違反");
+				expect(prompt).toContain("不要越界另找");
+			}
+			expect(count(prompts[0] ?? "", reason)).toBe(1);
+			expect(prompts[1]).toContain("兒童餐沒附官方來源");
+		});
+
+		it("審核提示詞每一輪（含沒有比對基準的第 1 輪）都帶重查原因，並規定越界判 fixes、限制內找不到寫進 questionsForOwner", async () => {
+			const calls = await rerun(twoRounds);
+
+			const prompts = forItem(calls, "review").map((call) => call.prompt);
+			expect(prompts).toHaveLength(2);
+			for (const prompt of prompts) {
+				expect(prompt).toContain("這次重查的原因");
+				expect(prompt).toContain(reason);
+				expect(prompt).toContain("越界");
+				expect(prompt).toContain("questionsForOwner");
+			}
+		});
+
+		it("第一次研究（沒有上一版）不帶重查原因", async () => {
+			const { run, calls } = runtime();
+
+			await run();
+
+			for (const call of calls) {
+				expect(call.prompt).not.toContain("這次重查的原因");
+			}
+		});
+	});
+
 	describe("卡住項目要問擁有者的問題與失敗原因", () => {
 		function stuckOf(result: Awaited<ReturnType<typeof runResearchReview>>) {
 			if (result.status !== "needs-owner-input") {

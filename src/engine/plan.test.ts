@@ -1426,6 +1426,17 @@ describe("缺漏退回", () => {
 		expect(result.stats.agents).toBe(10);
 	});
 
+	it("統整提示詞規定：缺漏要求項目改地點或時間時，要寫明重查必須遵守的限制條件（#94）", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt =
+			calls.find((call) => call.role === "integrate")?.prompt ?? "";
+		expect(prompt).toContain("地點範圍、可用時段、要接上的前後行程");
+		expect(prompt).toContain("越界的重查結果會被退回");
+	});
+
 	it("統整員自稱涵蓋但沒列出的需求仍算漏掉；不認得的需求 id 不影響判斷", async () => {
 		const { run, calls } = runtime({
 			integrate: [
