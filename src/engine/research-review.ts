@@ -1,7 +1,7 @@
 import type { Assumption, ReviewAssumption } from "../contracts/assumption.js";
 import {
 	type ContractIssue,
-	formatIssue,
+	formatIssueList,
 	toWorkflowSchema,
 	type ValidationResult,
 	validate,
@@ -311,10 +311,7 @@ export class ResearchSession {
 					if (!researched.ok) {
 						previousVerdict = null;
 						problems = withPendingFixes(
-							formatFailure(
-								"研究員沒有回傳符合格式的研究結果",
-								researched.issues,
-							),
+							researchFormatFailure(researched.issues),
 							baseline?.problems ?? initialProblems,
 						);
 						continue;
@@ -342,10 +339,7 @@ export class ResearchSession {
 					if (!reviewed.ok) {
 						previousVerdict = null;
 						problems = withPendingFixes(
-							formatFailure(
-								"審核員沒有回傳符合格式的審核結果",
-								reviewed.issues,
-							),
+							"審核員沒有回傳符合格式的審核結果",
 							baseline?.problems ?? initialProblems,
 						);
 						continue;
@@ -540,15 +534,15 @@ function unmetRequirements(
 	return requirements.filter((requirement) => !met.has(requirement.id));
 }
 
+// 研究員只看得到退回的問題，沒寫出是哪個欄位不符，它會一再犯同樣的錯（#22 沙箱實跑）
+function researchFormatFailure(issues: ContractIssue[]): string {
+	return `研究員沒有回傳符合格式的研究結果：\n${formatIssueList(issues)}`;
+}
+
 /**
  * 審核員自稱通過本來就不算數。實測（#13）審核員常判通過卻附上修正意見或問題，
  * 契約只對通過另加一致性規則；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取，保留修正意見與問題。
  */
-// 下一輪的 agent 只看得到退回的問題，沒寫出是哪個欄位不符，它會一再犯同樣的錯（#22 沙箱實跑）
-function formatFailure(what: string, issues: ContractIssue[]): string {
-	return `${what}：${issues.map(formatIssue).join("；")}`;
-}
-
 function validateVerdict(raw: unknown): ValidationResult<"verdict"> {
 	const result = validate("verdict", raw);
 	if (result.ok || !isClaimingPass(raw)) return result;

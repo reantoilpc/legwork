@@ -7213,10 +7213,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (!researched.ok) {
               previousVerdict = null;
               problems = withPendingFixes(
-                formatFailure(
-                  "研究員沒有回傳符合格式的研究結果",
-                  researched.issues
-                ),
+                researchFormatFailure(researched.issues),
                 baseline?.problems ?? initialProblems
               );
               continue;
@@ -7243,10 +7240,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
             if (!reviewed.ok) {
               previousVerdict = null;
               problems = withPendingFixes(
-                formatFailure(
-                  "審核員沒有回傳符合格式的審核結果",
-                  reviewed.issues
-                ),
+                "審核員沒有回傳符合格式的審核結果",
                 baseline?.problems ?? initialProblems
               );
               continue;
@@ -7391,8 +7385,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     );
     return requirements.filter((requirement) => !met.has(requirement.id));
   }
-  function formatFailure(what, issues) {
-    return `${what}：${issues.map(formatIssue).join("；")}`;
+  function researchFormatFailure(issues) {
+    return `研究員沒有回傳符合格式的研究結果：
+${formatIssueList(issues)}`;
   }
   function validateVerdict(raw) {
     const result = validate2("verdict", raw);

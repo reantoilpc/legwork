@@ -841,12 +841,12 @@ describe("研究與審核迴圈", () => {
 			[
 				"研究員沒有回傳",
 				{ research: { restaurants: [null] } },
-				[expect.stringMatching(/^研究員沒有回傳符合格式的研究結果：/)],
+				[expect.stringContaining("研究員沒有回傳符合格式的研究結果：")],
 			],
 			[
 				"審核員沒有回傳",
 				{ review: { restaurants: [null] } },
-				[expect.stringMatching(/^審核員沒有回傳符合格式的審核結果：/)],
+				["審核員沒有回傳符合格式的審核結果"],
 			],
 			[
 				"審核員漏檢需求且沒有修正意見",
@@ -922,7 +922,7 @@ describe("研究與審核迴圈", () => {
 						stopReason: "max-rounds",
 						questions: ["較早的問題", "最近的問題"],
 						problems: [
-							expect.stringMatching(new RegExp(`^${expectedProblem}：`)),
+							expect.stringContaining(expectedProblem),
 							...(third?.fixes ?? []),
 						],
 					},

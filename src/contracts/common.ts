@@ -37,7 +37,6 @@ export const Source = z.strictObject({
 	retrievedAt: Timestamp,
 });
 
-/** 擁有者在需求清單提供的資訊（例如旅遊保險理賠電話），id 對應需求編號。 */
 export const RequirementSource = z
 	.strictObject({ requirementId: Id })
 	.describe("擁有者在需求清單提供的資訊才用這種來源，填需求編號，不需要網址");
