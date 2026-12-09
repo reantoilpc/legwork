@@ -7465,6 +7465,7 @@ ${problems.map((p) => `- ${p}`).join("\n")}` : "",
 ${requirementLines(requirements)}`,
       `審核標準：
 ${item.rubric}`,
+      "這個項目不涉及、研究結果也沒有違反的需求（例如沒有午睡安排的項目遇到午睡時段的需求），該條 check 判 met: true，evidence 寫「本項目不涉及」。",
       baseline ? [
         `最近一次審核的研究結果：
 ${JSON.stringify(baseline.research)}`,
