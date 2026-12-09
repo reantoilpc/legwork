@@ -7442,6 +7442,15 @@ ${JSON.stringify(research)}`
   function requirementLines(requirements) {
     return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
   }
+  function focusedFixesRule(hasRerunReasons) {
+    const kinds = [
+      "(a) 當時退回、這輪沒修好的問題；",
+      "(b) 這輪改動的地方的問題；",
+      "(c) 沒改動、但違反需求（met: false）的內容。",
+      ...hasRerunReasons ? [`(d) 違反重查原因寫明的限制條件（${constraintKinds}）的內容。`] : []
+    ];
+    return `重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放${kinds.length === 4 ? "四" : "三"}種問題：${kinds.join("")}`;
+  }
   var constraintKinds = "地點範圍、時段、要接上的前後行程";
   function rerunReasonBlock(rerunReasons, instruction) {
     if (rerunReasons.length === 0) return "";
@@ -7513,7 +7522,7 @@ ${JSON.stringify(research)}`,
         "需求文字可以有不同解讀時，照字面與擁有者的原意判斷，不選比較寬鬆的解讀；真的分不清楚時寫進 questionsForOwner，不自行判達成。",
         "需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
         ...baseline ? [
-          `重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放${rerunReasons.length > 0 ? "四" : "三"}種問題：(a) 當時退回、這輪沒修好的問題；(b) 這輪改動的地方的問題；(c) 沒改動、但違反需求（met: false）的內容。${rerunReasons.length > 0 ? `(d) 違反重查原因寫明的限制條件（${constraintKinds}）的內容。` : ""}`,
+          focusedFixesRule(rerunReasons.length > 0),
           "研究員這輪換掉或新增的景點、路線算改動，照完整標準審（審核標準與上面 fixes 的完整分級）。",
           "沒改動的地方，其他新發現的問題（例如官方查得到卻沒查、旺季人潮沒算、審核標準的細節）一律寫進 suggestions，不寫進 fixes；「不確定就判不通過」也不適用於這些地方。"
         ] : []
