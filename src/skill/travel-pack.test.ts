@@ -23,7 +23,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(result.ok ? [] : result.issues).toEqual([]);
 	});
 
-	it("有景點、交通、餐廳、購物、實用資訊、天氣六個研究項目，後四項中購物與實用資訊依賴景點、天氣不依賴", () => {
+	it("有景點、交通、餐廳、購物、實用資訊、天氣六個研究項目，購物依賴景點與餐廳、實用資訊依賴景點、天氣不依賴", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		expect(result.value.items.map((item) => item.id)).toEqual([
 			"sights",
@@ -33,7 +33,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"practical",
 			"weather",
 		]);
-		expect(find("shopping").dependsOn).toEqual(["sights"]);
+		expect(find("shopping").dependsOn).toEqual(["sights", "restaurants"]);
 		expect(find("practical").dependsOn).toEqual(["sights"]);
 		expect(find("weather").dependsOn).toBeUndefined();
 		expect(find("transport").dependsOn).toEqual(["sights"]);
@@ -289,8 +289,8 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			expect(researchBrief).toContain(keyword);
 		}
 		for (const keyword of [
-			"需求沒有購物清單而寫「需求沒有購物清單，不查」不算缺漏",
 			"只有會讓行程走不通或資訊不可信的問題才不通過",
+			"（需求沒有購物清單而寫「需求沒有購物清單，不查」不算缺漏）",
 			"以下寫進建議，不退回，但符合 (1)～(4) 的仍不通過",
 			"(1) 清單裡的店沒有營業時間來源",
 			"(2) 更動了景點的時段",
@@ -313,18 +313,21 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"待擁有者提供",
 			"不編造地址",
 			"category 為 insurance",
-			"requirementId",
+			"在說明寫明需求編號",
+			"統整員在行程填入 requirementId",
+			"查不到寫「未取得」",
 			"每一項都附來源",
 		]) {
 			expect(researchBrief).toContain(keyword);
 		}
 		for (const keyword of [
 			"只有會讓行程走不通或資訊不可信的問題才不通過",
-			"(1) 任何一項沒有來源",
+			"(1) 任何一項沒有來源（擁有者在需求提供的資訊在說明寫明需求編號即可，不需要網址）",
+			"以研究員記錄的讀取結果為準，審核員自己讀不到某個網址不據此退回",
 			"(2) 編造住宿的確切地址",
 			"(3) 缺住宿附近的兒科或夜間急診",
 			"(4) 缺代表處或當地緊急電話",
-			"(5) 擁有者在需求提供的資訊沒有放進來",
+			"(5) 擁有者在需求提供的資訊沒有放進來，或沒有在說明寫明需求編號",
 			"以下寫進建議，不退回，但符合 (1)～(5) 的仍不通過",
 		]) {
 			expect(rubric).toContain(keyword);
@@ -342,7 +345,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			expect(researchBrief).toContain(keyword);
 		}
 		for (const keyword of [
-			"只有資訊不可信或缺項的問題才不通過",
+			"只有會讓行程走不通或資訊不可信的問題才不通過：(1)",
 			"網址與讀取日期",
 			"以下寫進建議，不退回，但符合 (1)～(3) 的仍不通過",
 		]) {
@@ -354,6 +357,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		const rubric = result.value.integratorRubric;
 		for (const keyword of [
+			"購物地點的移動時間採用購物項目的估算",
 			"購物項目只有排得進既有空檔的店才放進時間軸（kind 為 shopping）",
 			"有空再去的選項寫進景點的 note",
 			"practicalInfo 採用實用資訊項目的結果",
