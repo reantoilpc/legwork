@@ -297,8 +297,7 @@ export class ResearchSession {
 								item,
 								requirements,
 								last.research,
-								problems,
-								rerunReasons,
+								{ problems, rerunReasons },
 								dependencies,
 								baseline !== null,
 							),
@@ -644,9 +643,13 @@ function requirementLines(requirements: Requirement[]): string {
 	return requirements.map((r) => `- [${r.id}] ${r.text}`).join("\n");
 }
 
-function rerunReasonBlock(rerunReasons: string[]): string {
+// 統整員退回缺漏時要寫明、研究員與審核員要遵守的限制條件種類
+export const constraintKinds = "地點範圍、時段、要接上的前後行程";
+
+// 重查原因也來自依賴項目重查、resume、revise，不一定寫了限制條件
+function rerunReasonBlock(rerunReasons: string[], instruction: string): string {
 	if (rerunReasons.length === 0) return "";
-	return `這次重查的原因（統整或擁有者退回）：\n${rerunReasons.map((p) => `- ${p}`).join("\n")}`;
+	return `這次重查的原因：\n${rerunReasons.map((p) => `- ${p}`).join("\n")}\n\n${instruction}`;
 }
 
 function researchPrompt(
@@ -654,8 +657,7 @@ function researchPrompt(
 	item: ResearchItem,
 	requirements: Requirement[],
 	prior: ResearchResult | null,
-	problems: string[],
-	rerunReasons: string[],
+	{ problems, rerunReasons }: { problems: string[]; rerunReasons: string[] },
 	dependencies: DependencyResearch[],
 	focusOnProblems: boolean,
 ): string {
@@ -670,10 +672,10 @@ function researchPrompt(
 		`必須滿足的需求：\n${requirementLines(requirements)}`,
 		input.pack.lessons ? `過去的教訓：\n${input.pack.lessons}` : "",
 		prior ? `上一版研究結果：\n${JSON.stringify(prior)}` : "",
-		rerunReasonBlock(rerunReasons),
-		rerunReasons.length > 0
-			? "重查原因裡寫明的限制條件（地點範圍、時段、要接上的前後行程）不能違反；限制內確實找不到時，照實寫明試過什麼，不要越界另找。"
-			: "",
+		rerunReasonBlock(
+			rerunReasons,
+			`重查原因若寫明限制條件（${constraintKinds}），不能違反；限制內確實找不到時，照實寫明試過什麼，不要越界另找。`,
+		),
 		otherProblems.length > 0
 			? `上一輪要修正的問題：\n${otherProblems.map((p) => `- ${p}`).join("\n")}`
 			: "",
@@ -701,10 +703,10 @@ function reviewPrompt(
 		`逐條檢查以下需求，每一條都要回一筆 checks：\n${requirementLines(requirements)}`,
 		`審核標準：\n${item.rubric}`,
 		"這個項目不涉及、研究結果也沒有違反的需求（例如沒有午睡安排的項目遇到午睡時段的需求），該條 check 判 met: true，evidence 寫「本項目不涉及」。",
-		rerunReasonBlock(rerunReasons),
-		rerunReasons.length > 0
-			? "這是退回重查：檢查重查原因有沒有修好、原因裡寫明的限制條件（地點範圍、時段、要接上的前後行程）有沒有被遵守；沒修好或越界的結果寫進 fixes。研究員照實寫明在限制內找不到符合的結果時，不要寫進 fixes，寫進 questionsForOwner 讓擁有者決定。"
-			: "",
+		rerunReasonBlock(
+			rerunReasons,
+			`這是退回重查：檢查重查原因有沒有修好，沒修好的寫進 fixes。不是每條原因都寫了限制條件；只有原因明確寫明限制條件（${constraintKinds}）時才檢查有沒有被遵守，越界的結果寫進 fixes。只有在原因明確寫明限制條件、研究員照實寫明試過什麼、而且試過的做法合理時，限制內確實找不到符合的結果才不寫進 fixes，改寫進 questionsForOwner 讓擁有者決定；這不能取代「官方明明查得到卻沒查」的 fixes。`,
+		),
 		baseline
 			? [
 					`最近一次審核的研究結果：\n${JSON.stringify(baseline.research)}`,
@@ -729,7 +731,7 @@ function reviewPrompt(
 			"需求都達成、而且沒有 fixes 與 questionsForOwner 時要判通過，不要因為還有查不到或補充建議就判不通過。",
 			...(baseline
 				? [
-						"重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放三種問題：(a) 當時退回、這輪沒修好的問題；(b) 這輪改動的地方的問題；(c) 沒改動、但違反需求（met: false）的內容。",
+						`重審的優先規則（與上面的規定衝突時以此為準）：fixes 只能放${rerunReasons.length > 0 ? "四" : "三"}種問題：(a) 當時退回、這輪沒修好的問題；(b) 這輪改動的地方的問題；(c) 沒改動、但違反需求（met: false）的內容。${rerunReasons.length > 0 ? `(d) 違反重查原因寫明的限制條件（${constraintKinds}）的內容。` : ""}`,
 						"研究員這輪換掉或新增的景點、路線算改動，照完整標準審（審核標準與上面 fixes 的完整分級）。",
 						"沒改動的地方，其他新發現的問題（例如官方查得到卻沒查、旺季人潮沒算、審核標準的細節）一律寫進 suggestions，不寫進 fixes；「不確定就判不通過」也不適用於這些地方。",
 					]

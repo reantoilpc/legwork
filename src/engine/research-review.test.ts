@@ -7,6 +7,7 @@ import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { ResearchItem } from "./pack-items.js";
 import {
 	type AgentOptions,
+	constraintKinds,
 	defaultLimits,
 	type ResearchReviewInput,
 	ResearchSession,
@@ -840,9 +841,57 @@ describe("研究與審核迴圈", () => {
 			for (const prompt of prompts) {
 				expect(prompt).toContain("這次重查的原因");
 				expect(prompt).toContain(reason);
-				expect(prompt).toContain("越界");
-				expect(prompt).toContain("questionsForOwner");
+				expect(prompt).toContain(constraintKinds);
+				expect(prompt).toContain("越界的結果寫進 fixes");
+				expect(prompt).toContain("改寫進 questionsForOwner 讓擁有者決定");
 			}
+		});
+
+		it("審核提示詞說明 questionsForOwner 只適用於寫明限制條件的原因，且不取代官方查得到卻沒查的 fixes；沒寫限制的原因（例如依賴項目重查）照樣顯示", async () => {
+			const dependencyReason = "依賴的項目「景點」重新研究了，請對照最新結果";
+			const fake = fakeAgent({});
+			const session = new ResearchSession(
+				{ agent: fake.agent, parallel, log: () => {} },
+				baseInput,
+				defaultLimits,
+			);
+			const target = session
+				.allItems()
+				.find((entry) => entry.item.id === "restaurants");
+			if (!target) throw new Error("沒有 restaurants");
+			await session.research([
+				{ ...target, problems: [dependencyReason], prior },
+			]);
+
+			const prompt = forItem(fake.calls, "review")[0]?.prompt ?? "";
+			expect(prompt).toContain(dependencyReason);
+			expect(prompt).toContain("不是每條原因都寫了限制條件");
+			expect(prompt).toContain(
+				"只有在原因明確寫明限制條件、研究員照實寫明試過什麼、而且試過的做法合理時",
+			);
+			expect(prompt).toContain("不能取代「官方明明查得到卻沒查」的 fixes");
+		});
+
+		it("第 2 輪聚焦重審有重查原因時，fixes 多第四種：違反限制條件；沒有重查原因時維持三種", async () => {
+			const calls = await rerun(twoRounds);
+			const second = forItem(calls, "review")[1]?.prompt ?? "";
+			expect(second).toContain("fixes 只能放四種問題");
+			expect(second).toContain(
+				`(d) 違反重查原因寫明的限制條件（${constraintKinds}）的內容`,
+			);
+
+			const fresh = runtime({
+				review: {
+					restaurants: [
+						failing("restaurants", { fixes: ["補來源"] }),
+						passing("restaurants"),
+					],
+				},
+			});
+			await fresh.run();
+			const freshSecond = forItem(fresh.calls, "review")[1]?.prompt ?? "";
+			expect(freshSecond).toContain("fixes 只能放三種問題");
+			expect(freshSecond).not.toContain("(d)");
 		});
 
 		it("第一次研究（沒有上一版）不帶重查原因", async () => {

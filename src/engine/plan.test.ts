@@ -9,10 +9,11 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import { type PlanInput, type PlanResult, runPlan } from "./plan.js";
-import type {
-	AgentOptions,
-	PassedItem,
-	WorkflowRuntime,
+import {
+	type AgentOptions,
+	constraintKinds,
+	type PassedItem,
+	type WorkflowRuntime,
 } from "./research-review.js";
 import { type RoleName, roles } from "./roles.js";
 import type { IssueCounts, ItemStats } from "./stats.js";
@@ -1433,7 +1434,7 @@ describe("缺漏退回", () => {
 
 		const prompt =
 			calls.find((call) => call.role === "integrate")?.prompt ?? "";
-		expect(prompt).toContain("地點範圍、可用時段、要接上的前後行程");
+		expect(prompt).toContain(constraintKinds);
 		expect(prompt).toContain("越界的重查結果會被退回");
 	});
 
