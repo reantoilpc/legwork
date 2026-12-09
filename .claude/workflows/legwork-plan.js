@@ -31,7 +31,7 @@ var Legwork = (() => {
     main: () => main
   });
 
-  // node_modules/zod/v4/core/util.js
+  // ../../../node_modules/zod/v4/core/util.js
   var util_exports = {};
   __export(util_exports, {
     BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -889,7 +889,7 @@ var Legwork = (() => {
     return fn;
   }
 
-  // node_modules/zod/v4/core/core.js
+  // ../../../node_modules/zod/v4/core/core.js
   var _a;
   var _zodDesc = { value: void 0, enumerable: false };
   var _E = "captureStackTrace" in Error ? Error : null;
@@ -1007,7 +1007,7 @@ var Legwork = (() => {
     return globalConfig;
   }
 
-  // node_modules/zod/v4/core/errors.js
+  // ../../../node_modules/zod/v4/core/errors.js
   function _getMessage() {
     const internals = this._zod;
     internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -1122,7 +1122,7 @@ var Legwork = (() => {
     return fieldErrors;
   }
 
-  // node_modules/zod/v4/core/parse.js
+  // ../../../node_modules/zod/v4/core/parse.js
   function finalizeParams(callee, params) {
     return { callee: params?.callee ?? callee, Err: params?.Err };
   }
@@ -1270,7 +1270,7 @@ var Legwork = (() => {
     return _safeParseAsync(_Err)(schema, value, _ctx);
   };
 
-  // node_modules/zod/v4/core/regexes.js
+  // ../../../node_modules/zod/v4/core/regexes.js
   var cuid = /^[cC][0-9a-z]{6,}$/;
   var cuid2 = /^[0-9a-z]+$/;
   var ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -1328,7 +1328,7 @@ var Legwork = (() => {
   var lowercase = /^[^A-Z]*$/;
   var uppercase = /^[^a-z]*$/;
 
-  // node_modules/zod/v4/core/checks.js
+  // ../../../node_modules/zod/v4/core/checks.js
   var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
     var _a3;
     inst._zod ?? (inst._zod = {});
@@ -1648,7 +1648,7 @@ var Legwork = (() => {
     };
   });
 
-  // node_modules/zod/v4/core/doc.js
+  // ../../../node_modules/zod/v4/core/doc.js
   var Doc = class {
     constructor(args = [], closed = {}) {
       this.content = [];
@@ -1689,14 +1689,14 @@ ${content.join("\n")}
     }
   };
 
-  // node_modules/zod/v4/core/versions.js
+  // ../../../node_modules/zod/v4/core/versions.js
   var version = {
     major: 4,
     minor: 6,
     patch: 7
   };
 
-  // node_modules/zod/v4/core/schemas.js
+  // ../../../node_modules/zod/v4/core/schemas.js
   var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
     var _a3;
     inst ?? (inst = {});
@@ -3105,7 +3105,7 @@ ${content.join("\n")}
     }
   }
 
-  // node_modules/zod/v4/core/memoizer.js
+  // ../../../node_modules/zod/v4/core/memoizer.js
   var $ZodCyclicError = class extends Error {
     constructor() {
       super(`Cannot parse a reference cycle that closes through a transform`);
@@ -3379,7 +3379,7 @@ ${content.join("\n")}
     return backEdges !== void 0 && isRef(value) && backEdges.has(value);
   }
 
-  // node_modules/zod/v4/locales/en.js
+  // ../../../node_modules/zod/v4/locales/en.js
   var error = () => {
     const Sizable = {
       string: { unit: "characters", verb: "to have" },
@@ -3504,7 +3504,7 @@ ${content.join("\n")}
     };
   }
 
-  // node_modules/zod/v4/core/registries.js
+  // ../../../node_modules/zod/v4/core/registries.js
   var _a2;
   var $ZodRegistry = class {
     constructor() {
@@ -3552,7 +3552,7 @@ ${content.join("\n")}
   (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
   var globalRegistry = globalThis.__zod_globalRegistry;
 
-  // node_modules/zod/v4/core/api.js
+  // ../../../node_modules/zod/v4/core/api.js
   function snapshotChecks(def) {
     if (def.checks)
       def.checks = [...def.checks];
@@ -4060,7 +4060,7 @@ ${content.join("\n")}
     return ch;
   }
 
-  // node_modules/zod/v4/core/to-json-schema.js
+  // ../../../node_modules/zod/v4/core/to-json-schema.js
   function assignProps(target, ...sources) {
     for (const source of sources) {
       for (const key of Reflect.ownKeys(source)) {
@@ -4590,7 +4590,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return finalize(ctx, schema);
   };
 
-  // node_modules/zod/v4/core/json-schema-processors.js
+  // ../../../node_modules/zod/v4/core/json-schema-processors.js
   var narrowMin = (agg, key, value) => {
     if (agg[key] === void 0 || value > agg[key])
       agg[key] = value;
@@ -5338,7 +5338,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return finalize(ctx, input);
   }
 
-  // node_modules/zod/v4/classic/errors.js
+  // ../../../node_modules/zod/v4/classic/errors.js
   var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
   function _lazyMethod(proto, key, make) {
     Object.defineProperty(proto, key, {
@@ -5383,7 +5383,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     Parent: Error
   });
 
-  // node_modules/zod/v4/classic/parse.js
+  // ../../../node_modules/zod/v4/classic/parse.js
   var parse = /* @__PURE__ */ _parse(ZodRealError);
   var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
   var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -5397,7 +5397,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
   var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-  // node_modules/zod/v4/classic/schemas.js
+  // ../../../node_modules/zod/v4/classic/schemas.js
   function _ensureDefaultLocale() {
     if (!globalConfig.localeError)
       config(en_default());
@@ -6275,7 +6275,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return _superRefine(fn, params);
   }
 
-  // node_modules/zod/v4/classic/iso.js
+  // ../../../node_modules/zod/v4/classic/iso.js
   var iso_exports = {};
   __export(iso_exports, {
     ZodISODate: () => ZodISODate,
@@ -6436,10 +6436,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
   });
   var BookingSource = strictObject({ bookingId: Id });
+  var RequirementSource = strictObject({ requirementId: Id });
   var Provenance = strictObject({
     status: _enum(["verified", "inferred", "unconfirmed"]),
-    /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
-    sources: array(union([Source, BookingSource])),
+    /** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）與需求清單。 */
+    sources: array(union([Source, BookingSource, RequirementSource])),
     note: NonEmptyText.optional(),
     /** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
     assumptionIds: array(Id).optional()
@@ -7886,6 +7887,9 @@ ${formatIssueList(issues)}`,
         itemId: "*",
         problem
       })),
+      ...unknownRequirementSources(input.requirements, result.itinerary).map(
+        (problem) => ({ itemId: "*", problem })
+      ),
       ...budgetProblems(input.requirements.budget, result.itinerary).map(
         (problem) => ({ itemId: "*", problem })
       )
@@ -7981,6 +7985,27 @@ ${formatIssueList(issues)}`,
   function suggestionIdClashes(items, itinerary) {
     const reserved = new Set(suggestionIds(items));
     return itinerary.todos.filter((todo) => reserved.has(todo.id)).map((todo) => `行前待辦「${todo.id}」與補充建議的編號撞名，請改用其他 id`);
+  }
+  function unknownRequirementSources(requirements, itinerary) {
+    const known = new Set(requirements.requirements.map(({ id }) => id));
+    const problems = [];
+    forEachProvenance(itinerary, (provenance, path) => {
+      provenance.sources.forEach((source, index) => {
+        if ("requirementId" in source && !known.has(source.requirementId)) {
+          const where = [
+            ...path,
+            "provenance",
+            "sources",
+            index,
+            "requirementId"
+          ];
+          problems.push(
+            `找不到需求「${source.requirementId}」（${where.join(".")}）`
+          );
+        }
+      });
+    });
+    return problems;
   }
   function budgetProblems(budget, itinerary) {
     const summary = itinerary.budgetSummary;
@@ -8102,6 +8127,7 @@ ${assumptionLines}`,
         "同義的假設合併成 itinerary.assumptions 的一條（自訂 id，不可與審核假設編號相同），並在 assumptionSources 列出它來自哪些審核假設編號；每條行程假設都要列來源。",
         "依賴假設的資訊（每天行程、practicalInfo 的預算或其他地方都一樣）在 provenance 填 assumptionIds、status 標 unconfirmed，note 說明待確認什麼，不可標 inferred；標 inferred 的資訊不填 assumptionIds。"
       ].join("\n") : "",
+      "擁有者在需求清單提供的資訊（例如旅遊保險理賠電話）放進行程時，provenance.sources 填 { requirementId: 需求編號 }（不是網址），status 可以標 verified；需求編號必須存在於上面的需求清單。",
       reservedTodoIds.length > 0 ? `審核員的補充建議會由程式以下列 id 加進行前待辦，不要重複寫，行前待辦也不可使用這些 id：${reservedTodoIds.join("、")}` : "",
       unresolved.length > 0 ? `上次統整未解決的問題：
 ${unresolved.map((u) => `- （${u.itemId}）${u.problem}`).join("\n")}` : "",

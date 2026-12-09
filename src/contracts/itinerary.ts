@@ -106,11 +106,14 @@ const BudgetSummary = z
 
 const BookingSource = z.strictObject({ bookingId: Id });
 
+/** 擁有者在需求清單提供的資訊（例如旅遊保險理賠電話），id 對應需求編號。 */
+const RequirementSource = z.strictObject({ requirementId: Id });
+
 const Provenance = z
 	.strictObject({
 		status: z.enum(["verified", "inferred", "unconfirmed"]),
-		/** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）。 */
-		sources: z.array(z.union([Source, BookingSource])),
+		/** 網路來源，或擁有者提供的訂位憑證（例如班機時間、住宿地址）與需求清單。 */
+		sources: z.array(z.union([Source, BookingSource, RequirementSource])),
 		note: NonEmptyText.optional(),
 		/** 這段依賴的假設，對應 itinerary.assumptions 的 id。 */
 		assumptionIds: z.array(Id).optional(),

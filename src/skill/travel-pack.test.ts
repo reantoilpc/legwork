@@ -23,13 +23,19 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(result.ok ? [] : result.issues).toEqual([]);
 	});
 
-	it("有「景點與時段」「交通」「餐廳」三個研究項目，交通與餐廳都依賴景點", () => {
+	it("有景點、交通、餐廳、購物、實用資訊、天氣六個研究項目，後四項中購物與實用資訊依賴景點、天氣不依賴", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		expect(result.value.items.map((item) => item.id)).toEqual([
 			"sights",
 			"transport",
 			"restaurants",
+			"shopping",
+			"practical",
+			"weather",
 		]);
+		expect(find("shopping").dependsOn).toEqual(["sights"]);
+		expect(find("practical").dependsOn).toEqual(["sights"]);
+		expect(find("weather").dependsOn).toBeUndefined();
 		expect(find("transport").dependsOn).toEqual(["sights"]);
 		expect(find("restaurants").dependsOn).toEqual(["sights"]);
 		expect(find("restaurants").title).toBe("餐廳");
@@ -256,5 +262,106 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(rubric).toContain(
 			"午餐與晚餐採用餐廳項目的結果，刷評價有疑慮或仍在營業未確認的店，要在該餐的說明寫明；早餐、點心與餐廳項目列為不用查的那一餐都不查，不要當成缺口，這些餐費可以概估並註明是估算",
 		);
+	});
+
+	it("問卷新增購物清單與旅遊保險理賠電話，兩題都是選填", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const questions = new Map(
+			result.value.intakeQuestions.map((q) => [q.id, q.text]),
+		);
+		expect(questions.get("shopping-list")).toContain("購物清單");
+		expect(questions.get("shopping-list")).toContain("沒有就不查");
+		expect(questions.get("insurance-phone")).toContain("旅遊保險");
+		expect(questions.get("insurance-phone")).toContain("沒有可以略過");
+	});
+
+	it("購物：沒有購物清單就不查並寫明，清單裡排不進行程的店列為有空再去且不動景點時段，不壓縮午睡、用餐與回住宿", () => {
+		const { researchBrief, rubric } = find("shopping");
+		for (const keyword of [
+			"需求沒有購物清單，不查",
+			"有空再去",
+			"附近的已排定景點或區域",
+			"概略所需時間",
+			"不更動景點的時段",
+			"午睡、用餐與回住宿",
+			"kind 為 shopping",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"需求沒有購物清單而寫「需求沒有購物清單，不查」不算缺漏",
+			"只有會讓行程走不通或資訊不可信的問題才不通過",
+			"以下寫進建議，不退回，但符合 (1)～(4) 的仍不通過",
+			"(1) 清單裡的店沒有營業時間來源",
+			"(2) 更動了景點的時段",
+			"(3) 購物壓縮到午睡、用餐或回住宿的時限",
+			"(4) 排不進行程的店沒有寫附近的已排定景點或區域與概略所需時間",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("實用資訊：醫療只限住宿附近一家兒科與一家夜間急診，地址未知不編造，擁有者提供的資訊用需求編號當來源，每項附來源", () => {
+		const { researchBrief, rubric } = find("practical");
+		for (const keyword of [
+			"住宿與每個排定景點的當地語言地址",
+			"住宿附近的 1 家兒科診所與 1 家夜間急診",
+			"營業時間、電話、當地語言地址",
+			"本國駐當地的代表處",
+			"依需求判斷本國，不要寫死",
+			"當地緊急電話",
+			"待擁有者提供",
+			"不編造地址",
+			"category 為 insurance",
+			"requirementId",
+			"每一項都附來源",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"只有會讓行程走不通或資訊不可信的問題才不通過",
+			"(1) 任何一項沒有來源",
+			"(2) 編造住宿的確切地址",
+			"(3) 缺住宿附近的兒科或夜間急診",
+			"(4) 缺代表處或當地緊急電話",
+			"(5) 擁有者在需求提供的資訊沒有放進來",
+			"以下寫進建議，不退回，但符合 (1)～(5) 的仍不通過",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("天氣：查該期間的歷年氣候與穿著建議，附氣象來源，不查每日預報", () => {
+		const { researchBrief, rubric } = find("weather");
+		for (const keyword of [
+			"平均最高溫與最低溫",
+			"降雨量或雨天數",
+			"穿著建議",
+			"每日預報不在這個項目",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"只有資訊不可信或缺項的問題才不通過",
+			"網址與讀取日期",
+			"以下寫進建議，不退回，但符合 (1)～(3) 的仍不通過",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("統整的標準：購物選項、實用資訊、每日氣候天氣各採對應項目的結果，查不到或不查的不當成缺口", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.integratorRubric;
+		for (const keyword of [
+			"購物項目只有排得進既有空檔的店才放進時間軸（kind 為 shopping）",
+			"有空再去的選項寫進景點的 note",
+			"practicalInfo 採用實用資訊項目的結果",
+			"擁有者提供的資訊來源填 requirementId",
+			"每天的 weather 採用天氣項目的結果，kind 為 climate",
+			"列為不查的項目不要當成缺口",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
 	});
 });

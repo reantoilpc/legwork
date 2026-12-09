@@ -2635,6 +2635,77 @@ function withBudgetSummary(
 	});
 }
 
+describe("擁有者提供的資訊來源", () => {
+	function withRequirementSource(requirementId: string): IntegrationResult {
+		return integration({
+			itinerary: {
+				...itinerary,
+				practicalInfo: [
+					{
+						id: "insurance-claim",
+						category: "insurance",
+						title: "旅遊保險理賠專線",
+						phone: "+886-2-0000-0000",
+						provenance: { status: "verified", sources: [{ requirementId }] },
+					},
+				],
+			},
+		});
+	}
+
+	it("統整提示告訴統整員擁有者提供的資訊要用需求編號當來源", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt = calls.find((call) => call.role === "integrate")?.prompt;
+		expect(prompt).toContain("{ requirementId: 需求編號 }");
+	});
+
+	it("來源指向需求清單裡存在的需求時回傳行程", async () => {
+		const { run } = runtime({ integrate: [withRequirementSource("kid-nap")] });
+
+		const result = expectStatus(await run(), "ready");
+
+		expect(result.itinerary.practicalInfo[0]?.provenance.sources).toEqual([
+			{ requirementId: "kid-nap" },
+		]);
+	});
+
+	it("來源指向不存在的需求時統整不通過，提示帶著找不到的需求編號，修正後通過", async () => {
+		const { run, calls } = runtime({
+			integrate: [
+				withRequirementSource("no-such-requirement"),
+				withRequirementSource("kid-nap"),
+			],
+		});
+
+		expectStatus(await run(), "ready");
+
+		const second = calls.filter((call) => call.role === "integrate")[1];
+		expect(second?.prompt).toContain(
+			"找不到需求「no-such-requirement」（practicalInfo.0.provenance.sources.0.requirementId）",
+		);
+		expect(count(calls, "research")).toBe(3);
+	});
+
+	it("兩次都指向不存在的需求時請擁有者決定", async () => {
+		const { run } = runtime({
+			integrate: [withRequirementSource("no-such-requirement")],
+		});
+
+		const result = expectStatus(await run(), "needs-owner-decision");
+
+		expect(result.unresolved).toEqual([
+			{
+				itemId: "*",
+				problem:
+					"找不到需求「no-such-requirement」（practicalInfo.0.provenance.sources.0.requirementId）",
+			},
+		]);
+	});
+});
+
 describe("預算摘要", () => {
 	const overBudget = { high: money(70000) };
 
