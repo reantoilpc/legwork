@@ -68,7 +68,7 @@
 
 ### 輸出怎麼看
 
-每個案例一筆，每一行 `log` 是 `<案例 id>：<通過次數>/<總次數> 次通過`。
+每個案例一筆，每一行 `log` 是 `<案例 id>：<通過次數>/<總次數> 次通過`；案例有 `manual` 預期結果時，後面多一段「，另有 N 條待人工判讀」（N 為 `manual` 條數）。
 
 - `passes` / `runs`：程式判定全部預期結果都達成的次數。
 - `results[]`：每一次的結果。`status` 是 `passed`、`failed`（有預期結果沒達成，`failures` 逐條列出是哪一條與簡短原因）、`invalid-format`（agent 的輸出不符契約，不判定，`reason` 寫驗證錯誤）或 `agent-failed`（agent 呼叫失敗，`reason` 寫原因）。只有 `failed` 有 `failures`，只有後兩者有 `reason`。

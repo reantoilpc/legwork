@@ -1,5 +1,4 @@
 import { formatIssueList, validate } from "../contracts/index.js";
-import type { IntegrationResult } from "../contracts/integration.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import { reviewIntegration } from "../engine/plan.js";
@@ -9,9 +8,8 @@ import {
 } from "../engine/research-review.js";
 import {
 	type Expectation,
-	type IntegrateCase,
 	type IntegrateExpectation,
-	manualNotes,
+	integrationInput,
 	type ReplayCase,
 	type ReviewCase,
 	type ReviewExpectation,
@@ -24,7 +22,6 @@ export type Judgement =
 			status: "judged";
 			/** 沒有達成的預期結果，每條附簡短原因。 */
 			failures: string[];
-			manual: string[];
 	  }
 	| { status: "invalid-format"; reason: string };
 
@@ -53,8 +50,13 @@ export function judgeRun(
 			reason: `統整員沒有回傳符合格式的統整結果：\n${formatIssueList(integrated.issues)}`,
 		};
 	}
+	const { retries } = reviewIntegration(
+		integrationInput(replayCase, pack),
+		replayCase.items,
+		integrated.value,
+	);
 	return judgeExpectations(replayCase.expectations, (expectation) =>
-		checkIntegration(replayCase, pack, integrated.value, expectation),
+		checkIntegration(retries, expectation),
 	);
 }
 
@@ -74,7 +76,6 @@ function judgeExpectations<E extends Expectation>(
 				? []
 				: [`${expectationLabel(expectation)}：${reason}`];
 		}),
-		manual: manualNotes(expectations),
 	};
 }
 
@@ -96,7 +97,6 @@ function expectationLabel(expectation: Expectation): string {
 	}
 }
 
-/** 回傳 null 表示達成，否則是簡短的不符原因。 */
 function checkReview(
 	reviewCase: ReviewCase,
 	pack: PackDefinition,
@@ -142,20 +142,9 @@ function checkReview(
 
 /** 以引擎退回項目的依據判定：統整員列的缺漏，加上程式比對出沒涵蓋的需求。 */
 function checkIntegration(
-	integrateCase: IntegrateCase,
-	pack: PackDefinition,
-	result: IntegrationResult,
+	retries: Map<string, string[]>,
 	expectation: Checkable<IntegrateExpectation>,
 ): string | null {
-	const { retries } = reviewIntegration(
-		{
-			requirements: integrateCase.requirements,
-			pack,
-			now: integrateCase.now,
-		},
-		integrateCase.items,
-		result,
-	);
 	const problems = retries.get(expectation.itemId);
 	switch (expectation.kind) {
 		case "gap": {

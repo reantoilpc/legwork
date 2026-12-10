@@ -138,6 +138,7 @@ describe("回歸案例的執行", () => {
 			runReplay(rt, data, { cases: ["closed-backup", "closed-backup"] }),
 		).rejects.toThrow("案例 id 重複：closed-backup");
 		await expect(runReplay(rt, data, { extra: 1 })).rejects.toThrow();
+		// 非物件的 args：訊息以「Workflow 輸入不合格」開頭，第一條問題指向 args
 		await expect(runReplay(rt, data, "x")).rejects.toThrow(
 			/^Workflow 輸入不合格：\n- args：/,
 		);

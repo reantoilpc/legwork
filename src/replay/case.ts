@@ -11,6 +11,7 @@ import {
 import { ResearchResult } from "../contracts/research.js";
 import { ReviewVerdict } from "../contracts/verdict.js";
 import { findItem, type ResearchItem } from "../engine/pack-items.js";
+import type { PlanInput } from "../engine/plan.js";
 import type { PassedItem } from "../engine/research-review.js";
 import { applicableRequirements } from "../engine/research-review.js";
 
@@ -134,6 +135,18 @@ export function reviewTarget(
 	return {
 		item,
 		requirements: applicableRequirements(reviewCase.requirements, item),
+	};
+}
+
+/** 統整案例送進引擎的輸入；提示詞與判定共用，兩邊才會看到同一份。 */
+export function integrationInput(
+	integrateCase: IntegrateCase,
+	pack: PackDefinition,
+): PlanInput {
+	return {
+		requirements: integrateCase.requirements,
+		pack,
+		now: integrateCase.now,
 	};
 }
 

@@ -6,6 +6,7 @@ import { type AgentOptions, reviewPrompt } from "../engine/research-review.js";
 import { roles } from "../engine/roles.js";
 import {
 	type IntegrateCase,
+	integrationInput,
 	type ReplayCase,
 	type ReviewCase,
 	reviewTarget,
@@ -66,11 +67,7 @@ function integrateRequest(
 ): ReplayRequest {
 	return {
 		prompt: integrationPrompt(
-			{
-				requirements: integrateCase.requirements,
-				pack,
-				now: integrateCase.now,
-			},
+			integrationInput(integrateCase, pack),
 			integrateCase.items,
 			[],
 		),

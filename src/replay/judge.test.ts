@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { Expectation, IntegrateCase, ReviewCase } from "./case.js";
+import { manualNotes } from "./case.js";
 import { judgeRun } from "./judge.js";
 import { integrateCase, pack, reviewCase, verdict } from "./testing.js";
 
@@ -139,7 +140,12 @@ describe("審核案例的預期結果", () => {
 		expect(result.failures).toHaveLength(2);
 		expect(result.failures[0]).toContain("outcome");
 		expect(result.failures[1]).toContain("票價");
-		expect(result.manual).toEqual(["讀措辭"]);
+		expect(
+			manualNotes([
+				{ kind: "manual", note: "讀措辭" },
+				...review([]).expectations,
+			]),
+		).toEqual(["讀措辭"]);
 	});
 
 	it("格式不合格的審核結果不判定，回報原因", () => {
