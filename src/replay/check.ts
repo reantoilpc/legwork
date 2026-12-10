@@ -1,6 +1,6 @@
 import { formatIssue, validate } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
-import { caseFileProblems } from "./case.js";
+import { checkCaseFiles, type ReplayCase } from "./case.js";
 
 /** 建置時嵌進 Workflow 的資料：目前的套件與全部案例檔（鍵為檔名，不含 .json）。 */
 export interface ReplayData {
@@ -9,7 +9,7 @@ export interface ReplayData {
 }
 
 export type CheckedData =
-	| { ok: true; pack: PackDefinition }
+	| { ok: true; pack: PackDefinition; cases: Record<string, ReplayCase> }
 	| { ok: false; problems: string[] };
 
 /** 套件要合格，案例要合格且對得上套件；一次列出所有問題。 */
@@ -21,8 +21,6 @@ export function checkReplayData(data: ReplayData): CheckedData {
 			problems: pack.issues.map((issue) => `套件 ${formatIssue(issue)}`),
 		};
 	}
-	const problems = caseFileProblems(data.cases, pack.value);
-	return problems.length > 0
-		? { ok: false, problems }
-		: { ok: true, pack: pack.value };
+	const cases = checkCaseFiles(data.cases, pack.value);
+	return cases.ok ? { ok: true, pack: pack.value, cases: cases.cases } : cases;
 }

@@ -3,9 +3,9 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundleToText } from "../build/bundle.ts";
 import { stripZodRandomString } from "../build/strip-zod-random.ts";
+import { bulletList } from "./bullet-list.ts";
 import type { ReplayData } from "./check.ts";
 import { readReplayInputs } from "./files.ts";
-import { bulletList } from "./problems.ts";
 
 export const replayWorkflowFile = fileURLToPath(
 	new URL("../../.claude/workflows/legwork-replay.js", import.meta.url),

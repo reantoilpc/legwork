@@ -69,7 +69,7 @@
 每個案例一筆，每一行 `log` 是 `<案例 id>：<通過次數>/<總次數> 次通過`。
 
 - `passes` / `runs`：程式判定全部預期結果都達成的次數。
-- `results[]`：每一次的結果。`status` 是 `passed`、`failed`（有預期結果沒達成，`failures` 逐條列出是哪一條與簡短原因）、`invalid-format`（agent 的輸出不符契約，不判定，`reason` 寫驗證錯誤）或 `agent-failed`（agent 呼叫失敗）。
+- `results[]`：每一次的結果。`status` 是 `passed`、`failed`（有預期結果沒達成，`failures` 逐條列出是哪一條與簡短原因）、`invalid-format`（agent 的輸出不符契約，不判定，`reason` 寫驗證錯誤）或 `agent-failed`（agent 呼叫失敗，`reason` 寫原因）。只有 `failed` 有 `failures`，只有後兩者有 `reason`。
 - `output`：agent 的原始輸出。
 - `manual`：`manual` 預期結果的備註；程式沒判定，要對照 `output` 自己看。
 
@@ -77,11 +77,20 @@
 
 1. **找到實跑的紀錄。** Claude Code 把每次 session 存在 `~/.claude/projects/<工作目錄編碼>/<session-id>.jsonl`，Workflow 內各 agent 的結果在 `~/.claude/projects/<工作目錄編碼>/<session-id>/subagents/workflows/<wf_...>/journal.jsonl`（`type` 為 `result` 的列有 `agentId` 與 `result`；`type` 為 `started` 的列有同一個 `agentId` 與 `label`，用 `label` 找到是哪一輪的哪個 agent）。
 
-2. **取出輸入**（以下 `$SESSION`、`$JOURNAL` 是上面兩個檔案）：
+2. **取出輸入**（以下 `$SESSION`、`$JOURNAL` 是上面兩個檔案）。session 可能先跑過別的 Workflow（例如 `legwork-replay`），也可能有好幾次 `legwork-plan`（修正假設、續跑各一次），所以先列出每次 `legwork-plan` 呼叫與它的 `runId`（`wf_...`，就是 `$JOURNAL` 所在資料夾的名稱），挑出與 `$JOURNAL` 同一次的那一筆：
 
    ```bash
-   # 需求清單：Workflow 呼叫的 args.requirements
-   jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .name=="Workflow") | .input.args.requirements' "$SESSION" | head -1
+   # 每次 legwork-plan 呼叫的 tool_use id 與 runId
+   jq -rs '
+     (map(select(.type=="user" and .toolUseResult.runId)
+          | {key: .message.content[0].tool_use_id, value: .toolUseResult.runId}) | from_entries) as $run
+     | .[] | select(.type=="assistant") | .message.content[]?
+     | select(.type=="tool_use" and .name=="Workflow" and .input.name=="legwork-plan")
+     | "\(.id)\t\($run[.id])"' "$SESSION"
+
+   # 需求清單與 now：上一步挑出的那次呼叫（$TOOL_USE_ID）的 args
+   jq -c --arg id "$TOOL_USE_ID" 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .id==$id) | .input.args.requirements' "$SESSION"
+   jq -r --arg id "$TOOL_USE_ID" 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .id==$id) | .input.args.now' "$SESSION"
 
    # 列出每個 agent 的 label，找出要的那一個
    jq -r 'select(.type=="started") | "\(.agentId)\t\(.label)"' "$JOURNAL"
@@ -93,11 +102,13 @@
    jq -c '[.items[] | select(.status=="passed")]' plan-result.json
    ```
 
+   統整案例的 `now` 就是同一次 `legwork-plan` 呼叫的 `args.now`（上面第三段），統整員看到的「今天」要與當時一致。
+
    審核案例有依賴項目時，每個依賴項目也要取它「通過審核」那一輪的 `research`，放進 `dependencies`。
 
 3. **寫案例檔**，放到 `evals/replay/cases/<案例 id>.json`（用 `npx biome check --write evals` 排版）。`expectations` 寫成「這次的失敗不再發生」：例如審核員當時沒挑出已歇業的景點，就用 `mentions` 要求 `fixes` 提到那個景點。優先用程式能判的種類，必須靠人讀的才用 `manual`。
 
-4. **確認案例分辨得出問題**：把當時的壞輸出（審核員或統整員的原始輸出）存成 `fixtures/replay/<名稱>.json`，在 `src/replay/cases.test.ts` 加一個測試，用 `judgeRun` 判定它，斷言預期結果**不符**（見 `sights-closed-rain-backup` 的測試）。壞輸出判不出不符的案例，無法保護任何東西。
+4. **確認案例分辨得出問題**：把當時的壞輸出（審核員或統整員的原始輸出）存成 `fixtures/replay/<名稱>.json`，在 `src/replay/case-files.test.ts` 加一個測試，用 `judgeRun` 判定它，斷言預期結果**不符**（見 `sights-closed-rain-backup` 的測試）。壞輸出判不出不符的案例，無法保護任何東西。
 
 5. **去識別化**：實跑資料要用虛構的旅行（例如沙箱的假行程），commit 前檢查案例與 fixture 裡沒有電子郵件、真實電話與個人資料（理賠電話等只留 `+886-2-0000-0000` 這類假號碼）。
 

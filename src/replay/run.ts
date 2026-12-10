@@ -1,35 +1,27 @@
 import * as z from "zod";
 import { Id } from "../contracts/common.js";
-import { formatIssueList } from "../contracts/index.js";
+import { formatIssueList, toContractIssues } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type { WorkflowRuntime } from "../engine/research-review.js";
-import {
-	manualNotes,
-	parseReplayCase,
-	type ReplayCase,
-	zodIssues,
-} from "./case.js";
+import { bulletList } from "./bullet-list.js";
+import { manualNotes, type ReplayCase } from "./case.js";
 import { checkReplayData, type ReplayData } from "./check.js";
 import { judgeRun } from "./judge.js";
-import { bulletList } from "./problems.js";
 import { replayRequest } from "./request.js";
 
 /**
  * - `passed`：全部程式判定的預期結果都達成。
  * - `failed`：格式合格，但有預期結果沒達成，見 failures。
  * - `invalid-format`：agent 的輸出不符契約，不判定，原因在 reason。
- * - `agent-failed`：agent 呼叫丟出例外或被中止。
+ * - `agent-failed`：agent 呼叫丟出例外或被中止，原因在 reason。
+ * `output` 是 agent 的原始輸出。
  */
-export type RunStatus = "passed" | "failed" | "invalid-format" | "agent-failed";
-
-export interface RunReport {
-	run: number;
-	status: RunStatus;
-	failures: string[];
-	reason?: string;
-	/** agent 的原始輸出，manual 預期結果要靠它判斷。 */
-	output: unknown;
-}
+export type RunReport = { run: number } & (
+	| { status: "passed"; output: unknown }
+	| { status: "failed"; failures: string[]; output: unknown }
+	| { status: "invalid-format"; reason: string; output: unknown }
+	| { status: "agent-failed"; reason: string; output: null }
+);
 
 export interface CaseReport {
 	caseId: string;
@@ -37,7 +29,6 @@ export interface CaseReport {
 	stage: ReplayCase["stage"];
 	runs: number;
 	passes: number;
-	/** 程式不判定、要人看原始輸出的備註。 */
 	manual: string[];
 	results: RunReport[];
 }
@@ -60,10 +51,12 @@ export async function runReplay(
 ): Promise<ReplayResult> {
 	const parsedArgs = ArgsShape.safeParse(args ?? {});
 	if (!parsedArgs.success) {
-		const issues = zodIssues(parsedArgs.error).map((issue) => ({
-			...issue,
-			path: `args.${issue.path}`,
-		}));
+		const issues = parsedArgs.error.issues
+			.flatMap(toContractIssues)
+			.map((issue) => ({
+				...issue,
+				path: `args.${issue.path}`,
+			}));
 		throw new Error(`Workflow 輸入不合格：\n${formatIssueList(issues)}`);
 	}
 	const checked = checkReplayData(data);
@@ -82,11 +75,7 @@ export async function runReplay(
 		);
 	}
 	const runs = parsedArgs.data.runs ?? 1;
-	const cases = selected.map((id) => {
-		const parsed = parseReplayCase(data.cases[id]);
-		if (!parsed.ok) throw new Error(`案例「${id}」不合格`);
-		return parsed.value;
-	});
+	const cases = selected.flatMap((id) => checked.cases[id] ?? []);
 
 	const tasks = cases.flatMap((replayCase) =>
 		Array.from({ length: runs }, (_, index) => ({
@@ -106,7 +95,6 @@ export async function runReplay(
 			reports[index] ?? {
 				run: tasks[index]?.run ?? 0,
 				status: "agent-failed",
-				failures: [],
 				reason: "這一次被中止",
 				output: null,
 			},
@@ -148,7 +136,6 @@ async function runOnce(
 		return {
 			run,
 			status: "agent-failed",
-			failures: [],
 			reason: error instanceof Error ? error.message : String(error),
 			output: null,
 		};
@@ -158,15 +145,11 @@ async function runOnce(
 		return {
 			run,
 			status: "invalid-format",
-			failures: [],
 			reason: judgement.reason,
 			output,
 		};
 	}
-	return {
-		run,
-		status: judgement.failures.length === 0 ? "passed" : "failed",
-		failures: judgement.failures,
-		output,
-	};
+	return judgement.failures.length === 0
+		? { run, status: "passed", output }
+		: { run, status: "failed", failures: judgement.failures, output };
 }

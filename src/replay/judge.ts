@@ -2,9 +2,7 @@ import { formatIssueList, validate } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
-import { findItem } from "../engine/pack-items.js";
 import {
-	applicableRequirements,
 	unmetRequirements,
 	validateVerdict,
 } from "../engine/research-review.js";
@@ -15,6 +13,7 @@ import {
 	type ReplayCase,
 	type ReviewCase,
 	type ReviewExpectation,
+	reviewTarget,
 	type verdictTextFields,
 } from "./case.js";
 
@@ -23,7 +22,6 @@ export type Judgement =
 			status: "judged";
 			/** 沒有達成的預期結果，每條附簡短原因。 */
 			failures: string[];
-			/** manual 預期結果的備註；程式不判定，要人看原始輸出。 */
 			manual: string[];
 	  }
 	| { status: "invalid-format"; reason: string };
@@ -42,7 +40,7 @@ export function judgeRun(
 				reason: `審核員沒有回傳符合格式的審核結果：\n${formatIssueList(reviewed.issues)}`,
 			};
 		}
-		return judged(replayCase.expectations, (expectation) =>
+		return judgeExpectations(replayCase.expectations, (expectation) =>
 			checkReview(replayCase, pack, reviewed.value, expectation),
 		);
 	}
@@ -53,7 +51,7 @@ export function judgeRun(
 			reason: `統整員沒有回傳符合格式的統整結果：\n${formatIssueList(integrated.issues)}`,
 		};
 	}
-	return judged(replayCase.expectations, (expectation) =>
+	return judgeExpectations(replayCase.expectations, (expectation) =>
 		checkIntegration(integrated.value, expectation),
 	);
 }
@@ -61,7 +59,7 @@ export function judgeRun(
 type Checkable<E extends Expectation> = Exclude<E, { kind: "manual" }>;
 
 /** manual 以外的預期結果逐條交給 check；回傳 null 表示達成。 */
-function judged<E extends Expectation>(
+function judgeExpectations<E extends Expectation>(
 	expectations: E[],
 	check: (expectation: Checkable<E>) => string | null,
 ): Judgement {
@@ -105,10 +103,7 @@ function checkReview(
 ): string | null {
 	switch (expectation.kind) {
 		case "outcome": {
-			const item = findItem(pack, c.itemId);
-			const requirements = item
-				? applicableRequirements(c.requirements, item)
-				: [];
+			const { requirements } = reviewTarget(c, pack);
 			const unmet = unmetRequirements(verdict, requirements);
 			// 與引擎相同：審核員自稱通過還不夠，每條適用需求都要有符合的逐條檢查
 			const passed = verdict.pass && unmet.length === 0;

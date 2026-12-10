@@ -1,12 +1,16 @@
 import * as z from "zod";
 import { Assumption, ReviewAssumption } from "../contracts/assumption.js";
 import { Id, NonEmptyText, Timestamp } from "../contracts/common.js";
-import { type ContractIssue, formatIssue } from "../contracts/index.js";
+import { formatIssue, toContractIssues } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
-import { RequirementList, ResearchItemRef } from "../contracts/requirements.js";
+import {
+	type Requirement,
+	RequirementList,
+	ResearchItemRef,
+} from "../contracts/requirements.js";
 import { ResearchResult } from "../contracts/research.js";
 import { ReviewVerdict } from "../contracts/verdict.js";
-import { findItem } from "../engine/pack-items.js";
+import { findItem, type ResearchItem } from "../engine/pack-items.js";
 import type { PassedItem } from "../engine/research-review.js";
 import { applicableRequirements } from "../engine/research-review.js";
 
@@ -107,22 +111,27 @@ export type ParsedCase =
 export function parseReplayCase(raw: unknown): ParsedCase {
 	const result = ReplayCase.safeParse(raw);
 	if (result.success) return { ok: true, value: result.data };
-	return { ok: false, problems: zodIssues(result.error).map(formatIssue) };
+	return {
+		ok: false,
+		problems: result.error.issues.flatMap(toContractIssues).map(formatIssue),
+	};
 }
 
-/** zod 的錯誤轉成契約的問題格式（欄位路徑以點串起），讓問題的排版共用 `formatIssue`。 */
-export function zodIssues(error: z.ZodError): ContractIssue[] {
-	return error.issues.map((issue) => ({
-		path: issue.path.map(String).join("."),
-		message: issue.message,
-	}));
-}
-
-/** manual 預期結果的備註；程式不判定，要人看原始輸出。 */
+/** manual 預期結果的備註；程式不判定，只在輸出裡列出，要人對照 agent 的原始輸出判斷。 */
 export function manualNotes(expectations: Expectation[]): string[] {
 	return expectations.flatMap((expectation) =>
 		expectation.kind === "manual" ? [expectation.note] : [],
 	);
+}
+
+/** 通過 semanticProblems 之後取審核項目與適用的需求；項目不在套件裡是違反前置檢查，直接丟錯。 */
+export function reviewTarget(
+	c: ReviewCase,
+	pack: PackDefinition,
+): { item: ResearchItem; requirements: Requirement[] } {
+	const item = findItem(pack, c.itemId);
+	if (!item) throw new Error(`套件裡沒有研究項目「${c.itemId}」`);
+	return { item, requirements: applicableRequirements(c.requirements, item) };
 }
 
 /** 案例對照目前的套件：項目、依賴與需求編號都要對得上，套件改了案例沒跟上時在這裡被發現。 */
@@ -187,21 +196,27 @@ function integrateProblems(c: IntegrateCase, pack: PackDefinition): string[] {
 	return problems;
 }
 
+export type CheckedCases =
+	| { ok: true; cases: Record<string, ReplayCase> }
+	| { ok: false; problems: string[] };
+
 /** 檔名（不含 .json）對案例；一次列出所有案例的所有問題，每行以案例名稱開頭。 */
-export function caseFileProblems(
+export function checkCaseFiles(
 	files: Record<string, unknown>,
 	pack: PackDefinition,
-): string[] {
-	return Object.entries(files).flatMap(([name, raw]) => {
+): CheckedCases {
+	const cases: Record<string, ReplayCase> = {};
+	const problems = Object.entries(files).flatMap(([name, raw]) => {
 		const parsed = parseReplayCase(raw);
-		const problems = parsed.ok
-			? [
-					...(parsed.value.id === name
-						? []
-						: [`id：「${parsed.value.id}」必須與檔名「${name}」相同`]),
-					...semanticProblems(parsed.value, pack),
-				]
-			: parsed.problems;
-		return problems.map((problem) => `${name}：${problem}`);
+		if (!parsed.ok) return parsed.problems.map((p) => `${name}：${p}`);
+		cases[name] = parsed.value;
+		const own = [
+			...(parsed.value.id === name
+				? []
+				: [`id：「${parsed.value.id}」必須與檔名「${name}」相同`]),
+			...semanticProblems(parsed.value, pack),
+		];
+		return own.map((p) => `${name}：${p}`);
 	});
+	return problems.length > 0 ? { ok: false, problems } : { ok: true, cases };
 }

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseReplayCase } from "./case.js";
 import { checkReplayData } from "./check.js";
 import { readReplayInputs } from "./files.js";
 import { judgeRun } from "./judge.js";
@@ -26,15 +25,16 @@ describe("evals/replay/cases 底下的案例檔", () => {
 });
 
 describe("sights-closed-rain-backup：#97 實跑沒被挑出的歇業雨天備案", () => {
-	const raw = inputs.cases["sights-closed-rain-backup"];
-	const parsed = parseReplayCase(raw);
 	const checked = checkReplayData(inputs);
-	if (!parsed.ok || !checked.ok) throw new Error("案例應該合格");
+	const replayCase = checked.ok
+		? checked.cases["sights-closed-rain-backup"]
+		: undefined;
+	if (!checked.ok || !replayCase) throw new Error("案例應該合格");
 
 	it("當時的審核結果沒有挑出它，程式判定的預期結果不符，案例分辨得出問題", () => {
 		const originalVerdict = fixture("sandbox18-sights-round1-verdict.json");
 
-		const judgement = judgeRun(parsed.value, checked.pack, originalVerdict);
+		const judgement = judgeRun(replayCase, checked.pack, originalVerdict);
 
 		expect(judgement).toMatchObject({ status: "judged" });
 		if (judgement.status !== "judged") return;
@@ -51,7 +51,7 @@ describe("sights-closed-rain-backup：#97 實跑沒被挑出的歇業雨天備�
 			fixes: [...original.fixes, "雨天備案 Marugoto Nippon 已歇業，要換掉"],
 		};
 
-		expect(judgeRun(parsed.value, checked.pack, fixed)).toMatchObject({
+		expect(judgeRun(replayCase, checked.pack, fixed)).toMatchObject({
 			status: "judged",
 			failures: [],
 		});
@@ -66,7 +66,7 @@ describe("sights-closed-rain-backup：#97 實跑沒被挑出的歇業雨天備�
 			fixes: [...original.fixes, "雨天備案まるごとにっぽん已歇業，要換掉"],
 		};
 
-		expect(judgeRun(parsed.value, checked.pack, fixed)).toMatchObject({
+		expect(judgeRun(replayCase, checked.pack, fixed)).toMatchObject({
 			status: "judged",
 			failures: [],
 		});

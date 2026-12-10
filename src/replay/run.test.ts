@@ -62,9 +62,7 @@ describe("回歸案例的執行", () => {
 			runs: 1,
 			passes: 1,
 			manual: ["讀措辭"],
-			results: [
-				{ run: 1, status: "passed", failures: [], output: rejectedVerdict },
-			],
+			results: [{ run: 1, status: "passed", output: rejectedVerdict }],
 		});
 		// 統整的輸出缺欄位：格式不合格，算失敗並附原因
 		const integrate = result.cases.find((c) => c.caseId === "gap-on-closed");
@@ -99,7 +97,9 @@ describe("回歸案例的執行", () => {
 			"failed",
 			"passed",
 		]);
-		expect(only?.results[1]?.failures[0]).toContain("outcome");
+		expect(only?.results[1]).toMatchObject({
+			failures: [expect.stringContaining("outcome")],
+		});
 	});
 
 	it("agent 呼叫失敗的那次算失敗並說明", async () => {

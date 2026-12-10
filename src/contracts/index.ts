@@ -76,7 +76,7 @@ export function toWorkflowSchema(kind: ContractKind): WorkflowSchema {
 	return schema as WorkflowSchema;
 }
 
-function toContractIssues(issue: z.core.$ZodIssue): ContractIssue[] {
+export function toContractIssues(issue: z.core.$ZodIssue): ContractIssue[] {
 	// 多出的欄位逐一展開成各自的路徑，讓「不該出現的個資欄位」能被精準指出
 	if (issue.code === "unrecognized_keys") {
 		return issue.keys.map((key) => ({

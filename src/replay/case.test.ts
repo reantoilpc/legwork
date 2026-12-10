@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-	caseFileProblems,
+	checkCaseFiles,
 	parseReplayCase,
 	type ReplayCase,
 	semanticProblems,
@@ -80,7 +80,12 @@ describe("回歸案例契約", () => {
 	});
 
 	it("多出的欄位不合格", () => {
-		expect(parseReplayCase({ ...reviewCase, extra: 1 }).ok).toBe(false);
+		const result = parseReplayCase({ ...reviewCase, extra: 1 });
+
+		expect(result).toMatchObject({ ok: false });
+		expect(result.ok ? [] : result.problems).toEqual([
+			"extra：格式中沒有這個欄位",
+		]);
 	});
 
 	it("不合格時指出欄位路徑", () => {
@@ -180,10 +185,11 @@ describe("回歸案例對照目前的套件", () => {
 
 describe("案例檔", () => {
 	it("案例 id 必須與檔名相同，並一次列出所有問題", () => {
-		const problems = caseFileProblems(
+		const checked = checkCaseFiles(
 			{ "closed-backup": reviewCase, other: reviewCase, broken: { id: "x" } },
 			pack,
 		);
+		const problems = checked.ok ? [] : checked.problems;
 
 		expect(problems.some((p) => p.startsWith("other："))).toBe(true);
 		expect(problems.some((p) => p.startsWith("broken："))).toBe(true);
