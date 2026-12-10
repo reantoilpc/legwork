@@ -82,7 +82,7 @@
    ```bash
    # 每次 legwork-plan 呼叫的 tool_use id 與 runId
    jq -rs '
-     (map(select(.type=="user" and .toolUseResult.runId)
+     (map(select(.type=="user" and (.toolUseResult | objects | .runId))
           | {key: .message.content[0].tool_use_id, value: .toolUseResult.runId}) | from_entries) as $run
      | .[] | select(.type=="assistant") | .message.content[]?
      | select(.type=="tool_use" and .name=="Workflow" and .input.name=="legwork-plan")
