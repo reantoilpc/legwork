@@ -1,10 +1,17 @@
 import * as z from "zod";
 import { Id } from "../contracts/common.js";
+import { formatIssueList } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type { WorkflowRuntime } from "../engine/research-review.js";
-import { parseReplayCase, type ReplayCase } from "./case.js";
+import {
+	manualNotes,
+	parseReplayCase,
+	type ReplayCase,
+	zodIssues,
+} from "./case.js";
 import { checkReplayData, type ReplayData } from "./check.js";
 import { judgeRun } from "./judge.js";
+import { bulletList } from "./problems.js";
 import { replayRequest } from "./request.js";
 
 /**
@@ -53,19 +60,16 @@ export async function runReplay(
 ): Promise<ReplayResult> {
 	const parsedArgs = ArgsShape.safeParse(args ?? {});
 	if (!parsedArgs.success) {
-		throw new Error(
-			`Workflow 輸入不合格：\n${parsedArgs.error.issues
-				.map(
-					(issue) =>
-						`- args.${issue.path.map(String).join(".")}：${issue.message}`,
-				)
-				.join("\n")}`,
-		);
+		const issues = zodIssues(parsedArgs.error).map((issue) => ({
+			...issue,
+			path: `args.${issue.path}`,
+		}));
+		throw new Error(`Workflow 輸入不合格：\n${formatIssueList(issues)}`);
 	}
 	const checked = checkReplayData(data);
 	if (!checked.ok) {
 		throw new Error(
-			`內嵌的套件或案例不合格：\n${checked.problems.map((p) => `- ${p}`).join("\n")}`,
+			`內嵌的套件或案例不合格：\n${bulletList(checked.problems)}`,
 		);
 	}
 	const { pack } = checked;
@@ -120,9 +124,7 @@ export async function runReplay(
 			stage: replayCase.stage,
 			runs: own.length,
 			passes,
-			manual: replayCase.expectations.flatMap((expectation) =>
-				expectation.kind === "manual" ? [expectation.note] : [],
-			),
+			manual: manualNotes(replayCase.expectations),
 			results: own,
 		};
 	});

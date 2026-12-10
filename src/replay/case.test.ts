@@ -1,66 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { PackDefinition } from "../contracts/pack.js";
-import type { RequirementList } from "../contracts/requirements.js";
-import type { ResearchResult } from "../contracts/research.js";
 import {
 	caseFileProblems,
 	parseReplayCase,
 	type ReplayCase,
 	semanticProblems,
 } from "./case.js";
-
-const pack: PackDefinition = {
-	id: "travel",
-	title: "旅行",
-	intakeQuestions: [],
-	items: [
-		{ id: "sights", title: "景點", researchBrief: "找景點", rubric: "動線" },
-		{
-			id: "transport",
-			title: "交通",
-			researchBrief: "查交通",
-			rubric: "走得通",
-			dependsOn: ["sights"],
-		},
-	],
-	integratorRubric: "不衝突",
-	outputFormat: "itinerary",
-};
-
-const requirements: RequirementList = {
-	requirements: [
-		{ id: "kid-nap", text: "13:00 午睡", appliesTo: ["*"] },
-		{ id: "rain-backup", text: "雨天備案", appliesTo: ["sights"] },
-	],
-	budget: { amount: 60000, currency: "TWD", covers: "整趟" },
-};
-
-const research: ResearchResult = {
-	summary: "研究",
-	entries: [
-		{
-			name: "開放時間",
-			detail: "9:00–17:00",
-			status: "verified",
-			sources: [
-				{
-					url: "https://example.com/hours",
-					retrievedAt: "2027-03-20T09:00:00+08:00",
-				},
-			],
-		},
-	],
-};
+import {
+	integrateCase as baseIntegrateCase,
+	reviewCase as baseReviewCase,
+	pack,
+	research,
+} from "./testing.js";
 
 const reviewCase = {
-	id: "closed-backup",
-	title: "歇業的雨天備案",
-	source: "sandbox18 第 1 輪",
-	stage: "review",
-	requirements,
-	itemId: "sights",
-	research,
-	dependencies: {},
+	...baseReviewCase,
 	expectations: [
 		{ kind: "outcome", expected: "rejected" },
 		{ kind: "check", requirementId: "rain-backup", met: false },
@@ -70,36 +23,9 @@ const reviewCase = {
 	],
 };
 
-const passedItem = {
-	itemId: "sights",
-	status: "passed",
-	rounds: 1,
-	researchedAt: "2027-03-20T09:00:00+08:00",
-	research,
-	verdict: {
-		pass: true,
-		checks: [{ requirementId: "kid-nap", met: true, evidence: "已確認" }],
-		fixes: [],
-		questionsForOwner: [],
-		assumptions: [],
-		unobtainable: [],
-		suggestions: [],
-	},
-	assumptions: [],
-	suggestions: [],
-};
-
+const [passedItem] = baseIntegrateCase.items;
 const integrateCase = {
-	id: "gap-on-closed",
-	title: "統整要退回歇業景點",
-	source: "sandbox18 統整",
-	stage: "integrate",
-	requirements,
-	now: "2027-03-20T09:00:00+08:00",
-	items: [
-		passedItem,
-		{ ...passedItem, itemId: "transport", research: research },
-	],
+	...baseIntegrateCase,
 	expectations: [
 		{ kind: "gap", itemId: "sights", anyOf: ["歇業"] },
 		{ kind: "noGap", itemId: "transport" },

@@ -19,15 +19,15 @@
 
 ### 預期結果（expectations）
 
-| `kind`                                           | 階段      | 意思                                                                                                                   |
-| ------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `outcome` `{ expected: "passed" \| "rejected" }` | review    | 審核結果通過或退回。判斷與引擎相同：先過 `validateVerdict`，審核員自稱通過、而且每條適用需求都有符合的逐條檢查才算通過 |
-| `check` `{ requirementId, met }`                 | review    | 指定需求的逐條檢查要是這個 `met`；需求必須適用於該項目                                                                 |
-| `mentions` `{ fields, anyOf }`                   | review    | `fields`（`fixes`、`questionsForOwner`、`assumptions`、`suggestions` 其中幾個）裡，有一條字串包含 `anyOf` 任一個字串   |
-| `notMentions` `{ fields, anyOf }`                | review    | 同上，但是不能有任何一條包含                                                                                           |
-| `gap` `{ itemId, anyOf? }`                       | integrate | 統整結果的 `gaps` 有這個項目的缺漏；給了 `anyOf` 時，問題文字要包含其中一個（`itemId` 可以是 `*`）                     |
-| `noGap` `{ itemId }`                             | integrate | 統整結果的 `gaps` 沒有這個項目的缺漏                                                                                   |
-| `manual` `{ note }`                              | 兩者      | 程式不判定，只在輸出裡列出備註，要人對照原始輸出判斷                                                                   |
+| `kind`                                           | 階段      | 意思                                                                                                                               |
+| ------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome` `{ expected: "passed" \| "rejected" }` | review    | 審核結果通過或退回。判斷與引擎相同：先過 `validateVerdict`，審核員自稱通過、而且每條適用需求都有符合的逐條檢查才算通過             |
+| `check` `{ requirementId, met }`                 | review    | 指定需求的逐條檢查要是這個 `met`；需求必須適用於該項目                                                                             |
+| `mentions` `{ fields, anyOf }`                   | review    | `fields`（`fixes`、`questionsForOwner`、`assumptions`、`suggestions` 其中幾個）裡，有一條字串包含 `anyOf` 任一個字串（不分大小寫） |
+| `notMentions` `{ fields, anyOf }`                | review    | 同上（不分大小寫），但是不能有任何一條包含                                                                                         |
+| `gap` `{ itemId, anyOf? }`                       | integrate | 統整結果的 `gaps` 有這個項目的缺漏；給了 `anyOf` 時，問題文字要包含其中一個（`itemId` 可以是 `*`）                                 |
+| `noGap` `{ itemId }`                             | integrate | 統整結果的 `gaps` 沒有這個項目的缺漏                                                                                               |
+| `manual` `{ note }`                              | 兩者      | 程式不判定，只在輸出裡列出備註，要人對照原始輸出判斷                                                                               |
 
 ## 怎麼執行
 
@@ -53,6 +53,14 @@
 ### 費用與沙箱規則
 
 重放會派出真的 agent。一個審核案例約 US$1–2 一次（#97 的探針：一位審核員，約 83k tokens）；統整案例的費用還沒量過。
+
+### 現有案例與估算費用
+
+| 案例 id                     | 階段   | 保護什麼                                                            | 每次估算費用            |
+| --------------------------- | ------ | ------------------------------------------------------------------- | ----------------------- |
+| `sights-closed-rain-backup` | review | 景點審核要挑出已歇業的雨天備案（#97 實跑沒挑出的 まるごとにっぽん） | 約 US$1–2（一位審核員） |
+
+費用的依據：審核案例取自 #97 探針量到的一位審核員約 83k tokens，約 US$1–2；統整案例的費用還沒量過，新增統整案例時在表中寫「未量測」。
 
 派出的 agent 數 = 案例數 × `runs`。**超過 1 個 agent 的執行，要先估算費用並取得擁有者同意才能跑。**
 
@@ -81,7 +89,7 @@
    # 審核案例的 research：研究員那一輪的結果（也可以取審核員的輸出，當作「當時的壞輸出」）
    jq -c 'select(.type=="result" and .agentId=="<agentId>") | .result' "$JOURNAL"
 
-   # 統整案例的 items：規劃結果（plan-result.json）裡通過的項目
+   # 統整案例的 items：規劃結果裡通過的項目；plan-result.json 在資料 repo 該趟旅行的資料夾，由 save-plan-result.mjs 寫入
    jq -c '[.items[] | select(.status=="passed")]' plan-result.json
    ```
 
@@ -93,4 +101,6 @@
 
 5. **去識別化**：實跑資料要用虛構的旅行（例如沙箱的假行程），commit 前檢查案例與 fixture 裡沒有電子郵件、真實電話與個人資料（理賠電話等只留 `+886-2-0000-0000` 這類假號碼）。
 
-6. 執行 `npm test`，案例合格才能 commit。需要實跑確認時，依「費用與沙箱規則」先取得擁有者同意。
+6. **把新案例與它的估算費用加進上面「現有案例與估算費用」的表**：審核案例沿用約 US$1–2 的量測，統整案例還沒量過就寫「未量測」；有實跑過就改成實測值。
+
+7. 執行 `npm test`，案例合格才能 commit。需要實跑確認時，依「費用與沙箱規則」先取得擁有者同意。

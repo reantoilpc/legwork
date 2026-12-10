@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { runWorkflowSource } from "../workflow/vm-harness.js";
+import {
+	forbiddenConstructs,
+	parseMeta,
+	runWorkflowSource,
+} from "../workflow/vm-harness.js";
 import { buildReplayWorkflow } from "./build.js";
 import { readReplayInputs } from "./files.js";
 
@@ -7,19 +11,11 @@ const source = await buildReplayWorkflow();
 
 describe("回歸案例的 Workflow 產物", () => {
 	it("meta 是純字面常數，名稱為 legwork-replay，階段與 agent 選項用到的相同", () => {
-		const meta = /^export const meta = (\{[\s\S]*?\n\});\n/.exec(source)?.[1];
-		if (!meta) throw new Error("產物開頭沒有 meta");
+		expect(source.startsWith("export const meta = {")).toBe(true);
+		const meta = parseMeta(source);
 
-		const evaluated = new Function(`return (${meta})`)() as {
-			name: string;
-			phases: { title: string }[];
-		};
-
-		expect(evaluated.name).toBe("legwork-replay");
-		expect(evaluated.phases.map((p) => p.title)).toEqual([
-			"Review",
-			"Integrate",
-		]);
+		expect(meta.name).toBe("legwork-replay");
+		expect(meta.phases.map((p) => p.title)).toEqual(["Review", "Integrate"]);
 	});
 
 	it("內嵌目前的套件與全部案例檔", async () => {
@@ -31,12 +27,8 @@ describe("回歸案例的 Workflow 產物", () => {
 		}
 	});
 
-	it("不含 import、require、Date.now、Math.random 與不帶參數的 new Date()", () => {
-		expect(source).not.toMatch(/^\s*import\s/m);
-		expect(source).not.toMatch(/\brequire\(/);
-		expect(source).not.toContain("Date.now()");
-		expect(source).not.toContain("Math.random()");
-		expect(source).not.toContain("new Date()");
+	it.each(forbiddenConstructs)("不含 %s", (_name, pattern) => {
+		expect(source).not.toMatch(pattern);
 	});
 
 	it("在模擬的 Workflow 限制下執行：每個案例各派一個 agent，用的是目前的審核標準", async () => {

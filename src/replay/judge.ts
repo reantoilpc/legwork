@@ -8,7 +8,15 @@ import {
 	unmetRequirements,
 	validateVerdict,
 } from "../engine/research-review.js";
-import type { Expectation, ReplayCase, ReviewCase } from "./case.js";
+import {
+	type Expectation,
+	type IntegrateExpectation,
+	manualNotes,
+	type ReplayCase,
+	type ReviewCase,
+	type ReviewExpectation,
+	type verdictTextFields,
+} from "./case.js";
 
 export type Judgement =
 	| {
@@ -26,18 +34,6 @@ export function judgeRun(
 	pack: PackDefinition,
 	raw: unknown,
 ): Judgement {
-	const failures = (
-		check: (expectation: Expectation) => string | null,
-	): Judgement => ({
-		status: "judged",
-		failures: replayCase.expectations.flatMap((expectation) => {
-			const reason = expectation.kind === "manual" ? null : check(expectation);
-			return reason === null ? [] : [`${describe(expectation)}：${reason}`];
-		}),
-		manual: replayCase.expectations.flatMap((expectation) =>
-			expectation.kind === "manual" ? [expectation.note] : [],
-		),
-	});
 	if (replayCase.stage === "review") {
 		const reviewed = validateVerdict(raw);
 		if (!reviewed.ok) {
@@ -46,7 +42,7 @@ export function judgeRun(
 				reason: `審核員沒有回傳符合格式的審核結果：\n${formatIssueList(reviewed.issues)}`,
 			};
 		}
-		return failures((expectation) =>
+		return judged(replayCase.expectations, (expectation) =>
 			checkReview(replayCase, pack, reviewed.value, expectation),
 		);
 	}
@@ -57,12 +53,32 @@ export function judgeRun(
 			reason: `統整員沒有回傳符合格式的統整結果：\n${formatIssueList(integrated.issues)}`,
 		};
 	}
-	return failures((expectation) =>
+	return judged(replayCase.expectations, (expectation) =>
 		checkIntegration(integrated.value, expectation),
 	);
 }
 
-function describe(expectation: Expectation): string {
+type Checkable<E extends Expectation> = Exclude<E, { kind: "manual" }>;
+
+/** manual 以外的預期結果逐條交給 check；回傳 null 表示達成。 */
+function judged<E extends Expectation>(
+	expectations: E[],
+	check: (expectation: Checkable<E>) => string | null,
+): Judgement {
+	return {
+		status: "judged",
+		failures: expectations.flatMap((expectation) => {
+			if (expectation.kind === "manual") return [];
+			const reason = check(expectation as Checkable<E>);
+			return reason === null
+				? []
+				: [`${expectationLabel(expectation)}：${reason}`];
+		}),
+		manual: manualNotes(expectations),
+	};
+}
+
+function expectationLabel(expectation: Expectation): string {
 	switch (expectation.kind) {
 		case "outcome":
 			return `outcome（預期${expectation.expected === "passed" ? "通過" : "退回"}）`;
@@ -85,7 +101,7 @@ function checkReview(
 	c: ReviewCase,
 	pack: PackDefinition,
 	verdict: ReviewVerdict,
-	expectation: Expectation,
+	expectation: Checkable<ReviewExpectation>,
 ): string | null {
 	switch (expectation.kind) {
 		case "outcome": {
@@ -120,14 +136,12 @@ function checkReview(
 			);
 			return hit === undefined ? null : `不該提到卻提到：${hit.slice(0, 40)}`;
 		}
-		default:
-			return `${expectation.kind} 不適用於審核案例`;
 	}
 }
 
 function checkIntegration(
 	result: IntegrationResult,
-	expectation: Expectation,
+	expectation: Checkable<IntegrateExpectation>,
 ): string | null {
 	switch (expectation.kind) {
 		case "gap": {
@@ -144,18 +158,17 @@ function checkIntegration(
 			return result.gaps.some((gap) => gap.itemId === expectation.itemId)
 				? "這個項目卻有缺漏"
 				: null;
-		default:
-			return `${expectation.kind} 不適用於統整案例`;
 	}
 }
 
 function fieldTexts(
 	verdict: ReviewVerdict,
-	fields: ("fixes" | "questionsForOwner" | "assumptions" | "suggestions")[],
+	fields: (typeof verdictTextFields)[number][],
 ): string[] {
 	return fields.flatMap((field) => verdict[field]);
 }
 
 function containsAny(text: string, keywords: string[]): boolean {
-	return keywords.some((keyword) => text.includes(keyword));
+	const lowered = text.toLowerCase();
+	return keywords.some((keyword) => lowered.includes(keyword.toLowerCase()));
 }

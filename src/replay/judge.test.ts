@@ -84,6 +84,22 @@ describe("審核案例的預期結果", () => {
 		);
 	});
 
+	it("mentions 與 notMentions 比對時不分大小寫", () => {
+		const mentions = (anyOf: string[]) =>
+			review([{ kind: "mentions", fields: ["fixes"], anyOf }]);
+		const notMentions = (anyOf: string[]) =>
+			review([{ kind: "notMentions", fields: ["fixes"], anyOf }]);
+		const romanized = {
+			...rejected,
+			fixes: ["MARUGOTO NIPPON 已歇業，要換掉"],
+		};
+
+		expect(failures(mentions(["Marugoto Nippon"]), romanized)).toEqual([]);
+		expect(failures(notMentions(["marugoto nippon"]), romanized)).toHaveLength(
+			1,
+		);
+	});
+
 	it("notMentions：指定欄位中沒有任何一條字串包含任一個關鍵字", () => {
 		const c = (anyOf: string[]) =>
 			review([{ kind: "notMentions", fields: ["fixes"], anyOf }]);

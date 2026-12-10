@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { Assumption, ReviewAssumption } from "../contracts/assumption.js";
 import { Id, NonEmptyText, Timestamp } from "../contracts/common.js";
+import { type ContractIssue, formatIssue } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import { RequirementList, ResearchItemRef } from "../contracts/requirements.js";
 import { ResearchResult } from "../contracts/research.js";
@@ -106,13 +107,22 @@ export type ParsedCase =
 export function parseReplayCase(raw: unknown): ParsedCase {
 	const result = ReplayCase.safeParse(raw);
 	if (result.success) return { ok: true, value: result.data };
-	return {
-		ok: false,
-		problems: result.error.issues.map(
-			(issue) =>
-				`${issue.path.map(String).join(".") || "（根層級）"}：${issue.message}`,
-		),
-	};
+	return { ok: false, problems: zodIssues(result.error).map(formatIssue) };
+}
+
+/** zod 的錯誤轉成契約的問題格式（欄位路徑以點串起），讓問題的排版共用 `formatIssue`。 */
+export function zodIssues(error: z.ZodError): ContractIssue[] {
+	return error.issues.map((issue) => ({
+		path: issue.path.map(String).join("."),
+		message: issue.message,
+	}));
+}
+
+/** manual 預期結果的備註；程式不判定，要人看原始輸出。 */
+export function manualNotes(expectations: Expectation[]): string[] {
+	return expectations.flatMap((expectation) =>
+		expectation.kind === "manual" ? [expectation.note] : [],
+	);
 }
 
 /** 案例對照目前的套件：項目、依賴與需求編號都要對得上，套件改了案例沒跟上時在這裡被發現。 */

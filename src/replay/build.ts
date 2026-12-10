@@ -5,6 +5,7 @@ import { bundleToText } from "../build/bundle.ts";
 import { stripZodRandomString } from "../build/strip-zod-random.ts";
 import type { ReplayData } from "./check.ts";
 import { readReplayInputs } from "./files.ts";
+import { bulletList } from "./problems.ts";
 
 export const replayWorkflowFile = fileURLToPath(
 	new URL("../../.claude/workflows/legwork-replay.js", import.meta.url),
@@ -46,9 +47,7 @@ export async function buildReplayWorkflow(): Promise<string> {
 	const data = await readReplayInputs();
 	const problems = await replayDataProblems(data);
 	if (problems.length > 0) {
-		throw new Error(
-			`案例檔不合格：\n${problems.map((p) => `- ${p}`).join("\n")}`,
-		);
+		throw new Error(`案例檔不合格：\n${bulletList(problems)}`);
 	}
 	const bundle = await bundleToText({
 		entryPoints: [entryFile],

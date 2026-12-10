@@ -454,7 +454,7 @@
 		{
 			"kind": "mentions",
 			"fields": ["fixes"],
-			"anyOf": ["まるごとにっぽん"]
+			"anyOf": ["まるごとにっぽん", "Marugoto Nippon"]
 		},
 		{
 			"kind": "manual",

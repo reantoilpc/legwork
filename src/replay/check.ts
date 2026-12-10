@@ -1,4 +1,4 @@
-import { validate } from "../contracts/index.js";
+import { formatIssue, validate } from "../contracts/index.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import { caseFileProblems } from "./case.js";
 
@@ -18,9 +18,7 @@ export function checkReplayData(data: ReplayData): CheckedData {
 	if (!pack.ok) {
 		return {
 			ok: false,
-			problems: pack.issues.map(
-				(issue) => `套件 ${issue.path || "（根層級）"}：${issue.message}`,
-			),
+			problems: pack.issues.map((issue) => `套件 ${formatIssue(issue)}`),
 		};
 	}
 	const problems = caseFileProblems(data.cases, pack.value);
