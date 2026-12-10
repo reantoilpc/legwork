@@ -159,6 +159,52 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 	});
 
+	it("景點的研究要點與審核標準共用同一組核心定義（sandbox18、#97）", () => {
+		const { researchBrief, rubric } = find("sights");
+		const stillOpenProof =
+			"官方網站，或官方社群 6 個月內（從讀取日期往回算）有日期的貼文，或官方售票頁，只靠沒有閉館公告不算";
+		const closureSigns =
+			"寫明已歇業、閉館（不再開館，不是休館日或每天的閉館時間）、停業，或長期休館且沒寫明行程日期前重新開放，或官網網域已轉到無關網站";
+		const closureRebuttal =
+			"6 個月內（從讀取日期往回算）、日期不早於歇業跡象的官方公告或貼文，證明仍在營業或寫明行程日期前重新開放（歇業跡象沒有日期就只看 6 個月內），或可預訂行程日期的官方售票頁";
+		for (const text of [researchBrief, rubric]) {
+			expect(text).toContain(stillOpenProof);
+			expect(text).toContain(closureSigns);
+			expect(text).toContain(closureRebuttal);
+		}
+		for (const keyword of [
+			"沒有就標「仍在營業未確認」",
+			"查證時讀到的來源（不論是否引用）有歇業跡象時要在說明寫明",
+			"沒有能推翻它的佐證就不要排，改找其他地點",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"排定的景點或雨天備案沒有仍在營業的佐證、又沒有標「仍在營業未確認」，不通過",
+			"排定的景點或雨天備案有歇業跡象、卻沒有能推翻它的佐證，不通過",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("統整標準：未確認的景點寫進 note 並標 provenance unconfirmed，景點項目沒有能推翻的佐證才退回，有佐證就不退回並列兩邊依據（sandbox18、#97）", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.integratorRubric;
+		for (const keyword of [
+			"寫在該筆的 note（雨天備案寫在 rainPlan 的 detail）",
+			"provenance status 也標 unconfirmed",
+			"景點項目排定的景點或雨天備案有歇業跡象",
+			"照景點審核標準的定義",
+			"跨項目衝突",
+			"退回景點項目改排",
+			"problem 寫明下游查到的歇業依據",
+			"景點項目有能推翻的佐證就不退回",
+			"並列兩邊的依據",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
 	it("餐廳的研究範圍：每天只選一家午餐與一家晚餐，在當天景點或住宿附近，不查早餐點心與備用餐廳，機上或住宿已含的餐不用查", () => {
 		const brief = find("restaurants").researchBrief;
 		for (const keyword of [
