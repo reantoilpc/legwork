@@ -3,3 +3,4 @@ coverage/
 .claude/worktrees/
 .claude/settings.local.json
 dist/
+.claude/workflows/legwork-replay.js

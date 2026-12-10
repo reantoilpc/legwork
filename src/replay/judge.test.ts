@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import type { IntegrationResult } from "../contracts/integration.js";
+import type { Expectation, IntegrateCase, ReviewCase } from "./case.js";
+import { judgeRun } from "./judge.js";
+import { integrateCase, pack, reviewCase, verdict } from "./testing.js";
+
+function review(expectations: Expectation[]): ReviewCase {
+	return {
+		...reviewCase,
+		expectations: expectations as ReviewCase["expectations"],
+	};
+}
+
+function integrate(expectations: Expectation[]): IntegrateCase {
+	return {
+		...integrateCase,
+		expectations: expectations as IntegrateCase["expectations"],
+	};
+}
+
+const rejected = verdict({
+	pass: false,
+	checks: [
+		{ requirementId: "kid-nap", met: true, evidence: "已確認" },
+		{ requirementId: "rain-backup", met: false, evidence: "歇業" },
+	],
+	fixes: ["雨天備案「まるごとにっぽん」已歇業，要換掉"],
+	suggestions: ["補票價"],
+});
+
+function failures(c: ReviewCase | IntegrateCase, raw: unknown): string[] {
+	const result = judgeRun(c, pack, raw);
+	if (result.status !== "judged") throw new Error(result.reason);
+	return result.failures;
+}
+
+describe("審核案例的預期結果", () => {
+	it("outcome：沿用引擎的判斷，要審核員自稱通過而且沒有未達成的適用需求才算通過", () => {
+		const expectPassed = review([{ kind: "outcome", expected: "passed" }]);
+		const expectRejected = review([{ kind: "outcome", expected: "rejected" }]);
+		// 自稱通過但有需求沒有逐條確認：契約把它當不通過讀取
+		const claimsPassWithUnmet = verdict({
+			checks: [{ requirementId: "kid-nap", met: true, evidence: "已確認" }],
+		});
+
+		expect(failures(expectPassed, verdict())).toEqual([]);
+		expect(failures(expectRejected, rejected)).toEqual([]);
+		expect(failures(expectPassed, rejected)).toHaveLength(1);
+		expect(failures(expectRejected, verdict())).toHaveLength(1);
+		expect(failures(expectRejected, claimsPassWithUnmet)).toEqual([]);
+		expect(failures(expectPassed, claimsPassWithUnmet)).toHaveLength(1);
+	});
+
+	it("outcome：判通過卻附修正意見時，與引擎一樣改當成不通過", () => {
+		const claimsPassWithFixes = { ...verdict(), fixes: ["有問題"] };
+
+		expect(
+			failures(
+				review([{ kind: "outcome", expected: "rejected" }]),
+				claimsPassWithFixes,
+			),
+		).toEqual([]);
+	});
+
+	it("check：指定需求的逐條檢查要與預期的 met 相同，沒有那一筆也算不符", () => {
+		const c = (met: boolean, requirementId = "rain-backup") =>
+			review([{ kind: "check", requirementId, met }]);
+
+		expect(failures(c(false), rejected)).toEqual([]);
+		expect(failures(c(true), rejected)).toHaveLength(1);
+		expect(failures(c(true, "nope"), rejected)).toHaveLength(1);
+	});
+
+	it("mentions：指定欄位中有一條字串包含任一個關鍵字", () => {
+		const c = (fields: ("fixes" | "suggestions")[], anyOf: string[]) =>
+			review([{ kind: "mentions", fields, anyOf }]);
+
+		expect(
+			failures(c(["fixes"], ["別的", "まるごとにっぽん"]), rejected),
+		).toEqual([]);
+		expect(failures(c(["fixes"], ["票價"]), rejected)).toHaveLength(1);
+		expect(failures(c(["fixes", "suggestions"], ["票價"]), rejected)).toEqual(
+			[],
+		);
+	});
+
+	it("notMentions：指定欄位中沒有任何一條字串包含任一個關鍵字", () => {
+		const c = (anyOf: string[]) =>
+			review([{ kind: "notMentions", fields: ["fixes"], anyOf }]);
+
+		expect(failures(c(["票價"]), rejected)).toEqual([]);
+		expect(failures(c(["票價", "歇業"]), rejected)).toHaveLength(1);
+	});
+
+	it("一次列出所有不符的預期結果，各附簡短原因；manual 不判定", () => {
+		const result = judgeRun(
+			review([
+				{ kind: "outcome", expected: "passed" },
+				{ kind: "mentions", fields: ["fixes"], anyOf: ["票價"] },
+				{ kind: "manual", note: "讀措辭" },
+			]),
+			pack,
+			rejected,
+		);
+
+		expect(result).toMatchObject({ status: "judged" });
+		if (result.status !== "judged") return;
+		expect(result.failures).toHaveLength(2);
+		expect(result.failures[0]).toContain("outcome");
+		expect(result.failures[1]).toContain("票價");
+		expect(result.manual).toEqual(["讀措辭"]);
+	});
+
+	it("格式不合格的審核結果不判定，回報原因", () => {
+		const result = judgeRun(reviewCase, pack, { pass: "yes" });
+
+		expect(result).toMatchObject({ status: "invalid-format" });
+	});
+});
+
+const integration = (gaps: IntegrationResult["gaps"]): IntegrationResult => ({
+	itinerary: {
+		formatVersion: 0,
+		generatedAt: "2027-03-20T09:30:00+08:00",
+		trip: {
+			title: "東京親子遊",
+			destination: { name: "東京", countryCode: "JP", timeZone: "Asia/Tokyo" },
+			startDate: "2027-03-28",
+			endDate: "2027-03-28",
+		},
+		practicalInfo: [],
+		bookings: [],
+		todos: [],
+		days: [{ date: "2027-03-28", timeline: [] }],
+	},
+	coveredRequirementIds: ["kid-nap"],
+	gaps,
+	assumptionSources: [],
+});
+
+describe("統整案例的預期結果", () => {
+	const gaps = [{ itemId: "sights", problem: "雨天備案已歇業" }];
+
+	it("gap：有指定項目的缺漏，給了 anyOf 時問題要包含其中一個關鍵字", () => {
+		const c = (anyOf?: string[]) =>
+			integrate([{ kind: "gap", itemId: "sights", ...(anyOf && { anyOf }) }]);
+
+		expect(failures(c(), integration(gaps))).toEqual([]);
+		expect(failures(c(["歇業"]), integration(gaps))).toEqual([]);
+		expect(failures(c(["票價"]), integration(gaps))).toHaveLength(1);
+		expect(failures(c(), integration([]))).toHaveLength(1);
+	});
+
+	it("noGap：指定項目沒有任何缺漏", () => {
+		const c = integrate([{ kind: "noGap", itemId: "sights" }]);
+
+		expect(failures(c, integration([]))).toEqual([]);
+		expect(failures(c, integration(gaps))).toHaveLength(1);
+	});
+
+	it("格式不合格的統整結果不判定，回報原因", () => {
+		expect(judgeRun(integrateCase, pack, { gaps: [] })).toMatchObject({
+			status: "invalid-format",
+		});
+	});
+});

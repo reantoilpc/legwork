@@ -569,7 +569,7 @@ function retryPlan(
 	return planRerun(input.pack, targets, items);
 }
 
-function integrationPrompt(
+export function integrationPrompt(
 	input: PlanInput,
 	items: PassedItem[],
 	unresolved: UnresolvedProblem[],

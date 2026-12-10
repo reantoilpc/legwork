@@ -13,6 +13,7 @@
 		"typecheck": "tsc --noEmit",
 		"build:workflow": "node scripts/build-workflow.mjs",
 		"build:save": "node scripts/build-save.mjs",
+		"build:replay": "node scripts/build-replay.mjs",
 		"build:site": "node scripts/build-site.mjs"
 	},
 	"devDependencies": {
