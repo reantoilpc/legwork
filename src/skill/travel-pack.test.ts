@@ -162,11 +162,11 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 	it("景點的研究要點與審核標準共用同一組核心定義（sandbox18、#97）", () => {
 		const { researchBrief, rubric } = find("sights");
 		const stillOpenProof =
-			"官方網站，或官方社群 6 個月內（從讀取日期往回算）有日期的貼文，或售票頁；只靠沒有閉館公告不算";
+			"官方網站，或官方社群 6 個月內（從讀取日期往回算）有日期的貼文，或官方售票頁，只靠沒有閉館公告不算";
 		const closureSigns =
-			"寫明已歇業、閉館（不再開館，不是休館日或每天的閉館時間）、停業或長期休館，或官網網域已轉到無關網站";
+			"寫明已歇業、閉館（不再開館，不是休館日或每天的閉館時間）、停業，或長期休館且沒寫明行程日期前重新開放，或官網網域已轉到無關網站";
 		const closureRebuttal =
-			"6 個月內、日期又比歇業跡象晚的官方公告或貼文（證明仍在營業，或寫明行程日期前重新開放），或可預訂行程日期的官方售票頁";
+			"6 個月內（從讀取日期往回算）、日期不早於歇業跡象的官方公告或貼文，證明仍在營業或寫明行程日期前重新開放（歇業跡象沒有日期就只看 6 個月內），或可預訂行程日期的官方售票頁";
 		for (const text of [researchBrief, rubric]) {
 			expect(text).toContain(stillOpenProof);
 			expect(text).toContain(closureSigns);
@@ -174,8 +174,8 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 		for (const keyword of [
 			"沒有就標「仍在營業未確認」",
-			"查證時讀到的來源（不論是否引用）有歇業跡象",
-			"改找其他地點",
+			"查證時讀到的來源（不論是否引用）有歇業跡象時要在說明寫明",
+			"沒有能推翻它的佐證就不要排，改找其他地點",
 		]) {
 			expect(researchBrief).toContain(keyword);
 		}
@@ -187,16 +187,19 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 	});
 
-	it("統整標準：未確認的景點標 provenance unconfirmed，上游沒有能推翻的佐證才退回，有佐證就不退回並列兩邊依據（sandbox18、#97）", () => {
+	it("統整標準：未確認的景點寫進 note 並標 provenance unconfirmed，景點項目沒有能推翻的佐證才退回，有佐證就不退回並列兩邊依據（sandbox18、#97）", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		const rubric = result.value.integratorRubric;
 		for (const keyword of [
-			"該筆（時間軸項目或 rainPlan）的 provenance status 標 unconfirmed",
-			"provenance note 寫明仍在營業未確認",
-			"（兩者照景點審核標準的定義）",
-			"這屬於跨項目衝突，要寫進 gaps 退回排定它的項目改排",
+			"寫在該筆的 note（雨天備案寫在 rainPlan 的 detail）",
+			"provenance status 也標 unconfirmed",
+			"景點項目排定的景點或雨天備案有歇業跡象",
+			"照景點審核標準的定義",
+			"跨項目衝突",
+			"退回景點項目改排",
 			"problem 寫明下游查到的歇業依據",
-			"上游有能推翻的佐證就不退回，在該筆的 provenance note 並列兩邊的依據",
+			"景點項目有能推翻的佐證就不退回",
+			"並列兩邊的依據",
 		]) {
 			expect(rubric).toContain(keyword);
 		}
