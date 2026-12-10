@@ -9,10 +9,11 @@ import type { RequirementList } from "../contracts/requirements.js";
 import type { ResearchResult } from "../contracts/research.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
 import { type PlanInput, type PlanResult, runPlan } from "./plan.js";
-import type {
-	AgentOptions,
-	PassedItem,
-	WorkflowRuntime,
+import {
+	type AgentOptions,
+	constraintKinds,
+	type PassedItem,
+	type WorkflowRuntime,
 } from "./research-review.js";
 import { type RoleName, roles } from "./roles.js";
 import type { IssueCounts, ItemStats } from "./stats.js";
@@ -1424,6 +1425,17 @@ describe("缺漏退回", () => {
 			result.items.find((item) => item.itemId === "restaurants")?.research,
 		).toEqual(researchFor("restaurants", 2));
 		expect(result.stats.agents).toBe(10);
+	});
+
+	it("統整提示詞規定：缺漏要求項目改地點或時間時，要寫明重查必須遵守的限制條件（#94）", async () => {
+		const { run, calls } = runtime();
+
+		await run();
+
+		const prompt =
+			calls.find((call) => call.role === "integrate")?.prompt ?? "";
+		expect(prompt).toContain(constraintKinds);
+		expect(prompt).toContain("越界的重查結果會被退回");
 	});
 
 	it("統整員自稱涵蓋但沒列出的需求仍算漏掉；不認得的需求 id 不影響判斷", async () => {
