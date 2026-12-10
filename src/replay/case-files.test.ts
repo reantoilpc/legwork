@@ -1,0 +1,58 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkReplayData } from "./check.js";
+import { readReplayInputs } from "./files.js";
+import { judgeRun } from "./judge.js";
+
+const fixturesDir = join(import.meta.dirname, "../../fixtures/replay");
+const inputs = await readReplayInputs();
+
+function fixture(name: string): unknown {
+	return JSON.parse(readFileSync(join(fixturesDir, name), "utf8"));
+}
+
+describe("evals/replay/cases 底下的案例檔", () => {
+	it("至少有一個案例", () => {
+		expect(Object.keys(inputs.cases).length).toBeGreaterThan(0);
+	});
+
+	it("全部符合契約，案例 id 等於檔名，並對得上目前的套件與需求編號", () => {
+		const checked = checkReplayData(inputs);
+
+		expect(checked.ok ? [] : checked.problems).toEqual([]);
+	});
+});
+
+describe("sights-closed-rain-backup：#97 實跑沒被挑出的歇業雨天備案", () => {
+	const checked = checkReplayData(inputs);
+	const replayCase = checked.ok
+		? checked.cases["sights-closed-rain-backup"]
+		: undefined;
+	if (!checked.ok || !replayCase) throw new Error("案例應該合格");
+
+	const original = fixture("sandbox18-sights-round1-verdict.json") as {
+		fixes: string[];
+	};
+
+	it("當時的審核結果沒有挑出它，程式判定的預期結果不符，案例分辨得出問題", () => {
+		const judgement = judgeRun(replayCase, checked.pack, original);
+
+		expect(judgement).toMatchObject({ status: "judged" });
+		if (judgement.status !== "judged") return;
+		expect(judgement.failures).toHaveLength(1);
+		expect(judgement.failures[0]).toContain("まるごとにっぽん");
+	});
+
+	it.each([
+		["日文原名", "雨天備案まるごとにっぽん已歇業，要換掉"],
+		["羅馬拼音", "雨天備案 Marugoto Nippon 已歇業，要換掉"],
+	])("審核結果的 fixes 用%s提到它就達成預期", (_spelling, fix) => {
+		const fixed = { ...original, fixes: [...original.fixes, fix] };
+
+		expect(judgeRun(replayCase, checked.pack, fixed)).toMatchObject({
+			status: "judged",
+			failures: [],
+		});
+	});
+});

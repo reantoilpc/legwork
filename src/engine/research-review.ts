@@ -513,7 +513,7 @@ export function resolveLimits(given: Partial<Limits> = {}): Limits {
 	return { maxRounds: resolve("maxRounds"), maxAgents: resolve("maxAgents") };
 }
 
-function applicableRequirements(
+export function applicableRequirements(
 	list: RequirementList,
 	item: ResearchItem,
 ): Requirement[] {
@@ -525,7 +525,7 @@ function applicableRequirements(
 }
 
 /** 審核員自稱通過不算數：每一條適用需求都要有符合的逐條檢查。 */
-function unmetRequirements(
+export function unmetRequirements(
 	verdict: ReviewVerdict,
 	requirements: Requirement[],
 ): Requirement[] {
@@ -546,7 +546,7 @@ function researchFormatFailure(issues: ContractIssue[]): string {
  * 審核員自稱通過本來就不算數。實測（#13）審核員常判通過卻附上修正意見或問題，
  * 契約只對通過另加一致性規則；與其把整份審核當成格式錯誤丟掉，改當成不通過讀取，保留修正意見與問題。
  */
-function validateVerdict(raw: unknown): ValidationResult<"verdict"> {
+export function validateVerdict(raw: unknown): ValidationResult<"verdict"> {
 	const result = validate("verdict", raw);
 	if (result.ok || !isClaimingPass(raw)) return result;
 	return validate("verdict", { ...raw, pass: false });
@@ -701,7 +701,7 @@ function researchPrompt(
 		.join("\n\n");
 }
 
-function reviewPrompt(
+export function reviewPrompt(
 	item: ResearchItem,
 	requirements: Requirement[],
 	research: ResearchResult,

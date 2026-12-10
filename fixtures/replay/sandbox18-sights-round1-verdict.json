@@ -1,0 +1,165 @@
+{
+	"pass": false,
+	"checks": [
+		{
+			"requirementId": "trip-dates",
+			"met": true,
+			"evidence": "行程排 3/27（六）到 3/31（三），都在東京，星期也對（2027-03-27 是週六）。"
+		},
+		{
+			"requirementId": "flights",
+			"met": true,
+			"evidence": "3/27 14:00 落地，估約 16:00 到飯店；3/31 估約 14:00 到羽田第 3 航廈，起飛時間 17:00 和需求一致。"
+		},
+		{
+			"requirementId": "party",
+			"met": true,
+			"evidence": "門票照 2 大 1 小（4 歲）算，4 歲小孩在各景點的票價也分開寫了：科博、上野動物園、花やしき、晴空塔免費，水族館 900 日圓。"
+		},
+		{
+			"requirementId": "lodging",
+			"met": true,
+			"evidence": "每天都從淺草站附近的同一間飯店出發、回到同一間；3/31 中午回飯店拿行李。"
+		},
+		{
+			"requirementId": "kid-nap",
+			"met": false,
+			"evidence": "正式行程 3/28 13:00、3/29 12:45、3/30 13:00 回到飯店，15:00 或 15:15 才出門，3/27 和 3/31 不回飯店，這部分都對。問題在 3/29 的雨天備案（東京おもちゃ美術館）：研究結果自己寫了「回飯店午睡會晚到約 13:15」，佔掉 13:00–15:00 的午睡時段，違反需求。"
+		},
+		{
+			"requirementId": "daily-hours",
+			"met": true,
+			"evidence": "每天 09:30 出門，回飯店最晚是 3/27 的 19:15，其他天在 19:00–19:10 之間，都早於 19:30；3/27 從約 16:00 到飯店後才開始排。"
+		},
+		{
+			"requirementId": "stroller",
+			"met": true,
+			"evidence": "依需求寫的退路判達成：上野動物園園內路線、隅田公園的坡道和階梯，官方網頁都沒有文字說明，行程寫明交給交通項目確認，查不到無階梯路線的路段改搭計程車。水族館（有斜坡和電梯）和科博（出借嬰兒車、有哺乳室）有官方說明。"
+		},
+		{
+			"requirementId": "budget-note",
+			"met": true,
+			"evidence": "門票估約 18,000 日圓（約新台幣 3,700–3,900 元），遠低於新台幣 60,000 元，也沒有算進機票和住宿。"
+		},
+		{
+			"requirementId": "max-two-sights",
+			"met": true,
+			"evidence": "3/28：科博＋墨田水族館；3/29：隅田公園＋東京キャラクターストリート；3/30：上野動物園＋花やしき。每天都是上午 1 個、午睡後 1 個。3/27 沒排主要景點，3/31 只排 1 個。"
+		},
+		{
+			"requirementId": "day1-asakusa",
+			"met": true,
+			"evidence": "3/27 16:15–17:45 在淺草寺、仲見世一帶散步，順路可上免費展望台，沒排主要景點。"
+		},
+		{
+			"requirementId": "last-day",
+			"met": true,
+			"evidence": "3/31 上午只排晴空塔，10:00–11:15；午餐後約 12:35 回飯店拿行李，12:50 出發，估約 14:00 到第 3 航廈，比 14:30 的期限早約 30 分鐘。移動時間是用距離估的，有註明。"
+		},
+		{
+			"requirementId": "sakura",
+			"met": true,
+			"evidence": "3/29（一）09:40–11:30 去隅田公園看櫻花，在 3/28–3/30 之內，排在上午；選平日是為了避開人潮。3/30 去動物園時會經過上野公園，算第二次機會。2027 年的花期預測還沒發布，列進 unobtainable。"
+		},
+		{
+			"requirementId": "no-disney",
+			"met": true,
+			"evidence": "行程沒有迪士尼，研究結果也寫明不含。"
+		},
+		{
+			"requirementId": "mix-indoor-outdoor",
+			"met": true,
+			"evidence": "戶外有隅田公園、上野動物園、墨田水族館（需求把水族館歸在戶外）、花やしき；室內有國立科學博物館、晴空塔、東京キャラクターストリート。"
+		},
+		{
+			"requirementId": "theme-shop",
+			"met": true,
+			"evidence": "東京キャラクターストリート排進正式行程（3/29 15:40–17:30），不是雨天才去。"
+		},
+		{
+			"requirementId": "rain-backup",
+			"met": true,
+			"evidence": "5 天的備案都是室內：まるごとにっぽん、東武博物館、東京おもちゃ美術館、郵政博物館、羽田第 3 航廈的室內區。彼此不重複，也沒有和任何一天的正式景點重複。東武博物館 3/28（日）有開，おもちゃ美術館週四休、3/29（一）有開。3/29 備案撞到午睡時段的問題記在 kid-nap 那一條。"
+		}
+	],
+	"fixes": [
+		"3/29 的雨天備案（東京おもちゃ美術館，單程估約 40 分鐘）研究結果自己寫了「回飯店午睡會晚到約 13:15」，佔掉 13:00–15:00 的午睡時段。需要重排時間，例如提早離館、在館附近提早吃午餐，讓 13:00 前回到飯店；或改選離淺草比較近、能在 13:00 前回飯店的室內地點，而且一樣不能和其他天的景點重複。重排後要寫出逐段的時間。",
+		"3/28 是週日，又是櫻花滿開期加上春假，屬於旺季，但這天的時段是照平日估的，沒有把人潮和排隊算進去。研究結果自己引用的資料寫上野公園「週末與國定假日 9:00–20:00 幾乎整天爆滿」、推嬰兒車很難走；09:30 出門趕 10:00 的コンパス場次，沒有留人潮的緩衝，也沒說怎麼避開人潮到科博（例如搭計程車直接到科博門口）。墨田水族館排在 15:20–17:30，正好在週末尖峰 11:00–17:00 內，資料也說春假家庭客多；週日 17:30 在 Solamachi 吃晚餐只抓 1 小時，沒算候位時間。要把排隊和候位時間加進去，或調整動線和時段（例如寫明怎麼抵達科博、先訂好晚餐），並確認 19:30 前還能回到飯店。"
+	],
+	"questionsForOwner": [],
+	"assumptions": [
+		"假設コンパス 3 月份的場次約在 2/1 開放預約（研究員從 1 月份 12/1 開放推算），而且 3/28 10:00 場能訂到；沒訂到時，3/28 上午改成只看常設展。",
+		"假設 3/28 Solamachi、3/31 Solamachi 和 3/29 東京車站一番街的餐廳在排定的用餐時段有營業；Solamachi 的營業時間研究員沒查到官網資料。",
+		"假設淺草到羽田第 3 航廈帶著嬰兒車和行李約 70 分鐘可以到（12:50 出發、約 14:00 到），實際以交通項目為準。",
+		"假設 3/30（二）上野動物園照常開園；2027 年 3/29 不是國定假日，所以不會有週一放假改休週二的情況。"
+	],
+	"unobtainable": [
+		{
+			"text": "コンパス的費用：官方頁面只寫 0 歲以上所有人都要付費，沒有寫金額；網友心得寫每人 300 日圓，而且寫 2 歲起才收費，和官方說法不一樣。",
+			"triedSources": [
+				"https://www.kahaku.go.jp/learning/compass/index.php",
+				"https://www.kahaku.go.jp/english/learning/compass/index.php",
+				"https://iko-yo.net/experiences/110051",
+				"網路搜尋 site:kahaku.go.jp コンパス 料金"
+			]
+		},
+		{
+			"text": "墨田水族館和晴空塔天望甲板的營業時間，官方網站是用日期月曆動態顯示的，抓下來的頁面讀不到具體時間；官方只看得到「閉館前 1 小時停止入場」，水族館另寫全年無休。目前的時間是第三方網站的資料。",
+			"triedSources": [
+				"https://www.sumida-aquarium.com/about/access/",
+				"https://www.tokyo-skytree.jp/open-hours/",
+				"https://www.tokyo-skytree.jp/ticket/individual/",
+				"https://www.walkerplus.com/spot/ar0313s06410/data.html",
+				"https://www.walkerplus.com/spot/ar0313s06408/price.html"
+			]
+		},
+		{
+			"text": "2027 年東京櫻花的開花和滿開預測還沒發布。",
+			"triedSources": [
+				"https://www.data.jma.go.jp/tokyo/shosai/kanyoho/sakura/sakura.html",
+				"https://weathernews.jp/news/202601/080056/"
+			]
+		},
+		{
+			"text": "花やしき 2027 年 3 月的營運日曆和維修休園日還沒公布。",
+			"triedSources": [
+				"https://www.hanayashiki.net/businesshours/",
+				"https://www.hanayashiki.net/fee/"
+			]
+		},
+		{
+			"text": "上野動物園 2027 年春假的臨時開園日還沒公布具體日期。",
+			"triedSources": [
+				"https://www.metro.tokyo.lg.jp/information/press/2026/03/2026031207",
+				"https://www.tokyo-zoo.net/ueno/visitor-info/tickets/index.html"
+			]
+		},
+		{
+			"text": "郵政博物館 2027 年 3/30 有沒有臨時休館，以及未就學兒童的票價，官方都沒寫。",
+			"triedSources": ["https://www.postalmuseum.jp/guide/"]
+		},
+		{
+			"text": "東京おもちゃ美術館的官網 goodtoy.org 因為 SSL 憑證錯誤打不開，開放時間和休館日改用東京都官方觀光網站 gotokyo 和第三方網站的資料。",
+			"triedSources": [
+				"goodtoy.org",
+				"https://www.gotokyo.org/tc/spot/651/index.html",
+				"https://summer.walkerplus.com/odekake/detail/ar0313s58864/data.html"
+			]
+		},
+		{
+			"text": "隅田公園步道有沒有坡道或階梯，官方網頁沒有文字說明；上野動物園園內的無階梯路線也沒有文字說明，只有可下載的輪椅／嬰兒車地圖 PDF。",
+			"triedSources": [
+				"https://www.tokyo-zoo.net/ueno/visitor-info/infant-care/index.html",
+				"https://tabi-mag.jp/sumida-sakurafes/",
+				"https://tabi-mag.jp/bokutei-sakurafes"
+			]
+		}
+	],
+	"suggestions": [
+		"去讀上野動物園官方的輪椅／嬰兒車地圖 PDF，把東園和西園之間（含弁天門一帶）的無階梯動線寫進行程，減少依賴退路改搭計程車。",
+		"3/31 晴空塔建議先在網路上買指定時段的票（官方網路票 1,800 日圓起），並把春假期間搭電梯的排隊時間算進 10:00–11:15，保住到羽田前約 30 分鐘的緩衝。",
+		"花やしき的遊樂設施有身高和年齡限制，建議把 4 歲能坐的設施列出來，讓乘坐券的估算（約 1,000 日圓）更準。",
+		"研究結果把墨田水族館算成戶外景點，是照需求的分類；但它其實在室內，下雨也能照常去，行程說明裡可以順帶補一句。",
+		"研究結果把東京おもちゃ美術館寫成「週一有開，週四休館」，但有例外：週四遇到國定假日照常開館、改休隔天，另外 2 月和 9 月有特別休館日，建議補上。"
+	]
+}

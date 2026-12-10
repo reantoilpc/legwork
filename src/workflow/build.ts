@@ -1,7 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import type { Plugin } from "esbuild";
 import { bundleToText } from "../build/bundle.ts";
+import { stripZodRandomString } from "../build/strip-zod-random.ts";
 
 export const workflowFile = fileURLToPath(
 	new URL("../../.claude/workflows/legwork-plan.js", import.meta.url),
@@ -20,37 +20,6 @@ const meta = `export const meta = {
 
 const invocation = `return await Legwork.main({ agent, parallel, log }, args);
 `;
-
-/**
- * zod 的 util 以命名空間物件被引用，esbuild 無法搖掉其中沒用到的 randomString，
- * 而它呼叫的 Math.random 在 Workflow 會丟例外。zod 內部沒有呼叫它，所以改成直接丟錯；
- * zod 升版後找不到這段時讓建置失敗，逼人重新確認。
- */
-const stripZodRandomString: Plugin = {
-	name: "strip-zod-random-string",
-	setup(pluginBuild) {
-		// 符合 zod/v4/core/util.js（兼容 Windows 路徑分隔符）
-		pluginBuild.onLoad(
-			{ filter: /zod[\\/]v4[\\/]core[\\/]util\.js$/ },
-			async (args) => {
-				const source = await readFile(args.path, "utf8");
-				const call = "Math.random()";
-				if (source.split(call).length !== 2) {
-					throw new Error(
-						`${args.path} 裡的 ${call} 不是剛好一處，請重新確認 zod 是否有其他地方讀亂數`,
-					);
-				}
-				return {
-					contents: source.replace(
-						call,
-						'(() => { throw new Error("Workflow 不支援讀取亂數"); })()',
-					),
-					loader: "js",
-				};
-			},
-		);
-	},
-};
 
 /** 產生 `.claude/workflows/legwork-plan.js` 的完整內容。 */
 export async function buildWorkflow(): Promise<string> {
