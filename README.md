@@ -26,6 +26,7 @@ npm ci
 | `npm run build:workflow` | 把規劃引擎打包成 Workflow 腳本                |
 | `npm run build:save`     | 把寫檔腳本打包成單檔（見「寫檔腳本」）        |
 | `npm run build:site`     | 由行程資料建置靜態行程網站                    |
+| `npm run build:replay`   | 產生回歸案例的 Workflow（見「回歸案例」）     |
 
 Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.claude/agents/` 與 `SKILL.md`：Workflow 腳本有頂層 `return`，Biome 無法解析；Biome 的 Markdown formatter 會在 SKILL.md 與 agent 定義檔的 frontmatter 開頭插入空行。改動這些檔案時，請手動維持 tab 縮排與雙引號；`legwork-plan.js` 是打包產生的檔案，不要手動修改（見下方「Workflow 打包產物」）；`scripts/save-plan-result.mjs` 也是打包產物，不要手動修改，改了 `src/save` 要執行 `npm run build:save`。
 
@@ -72,6 +73,10 @@ Biome 不檢查 `.claude/workflows/`、`.claude/skills/legwork/scripts/`、`.cla
 - ready 結果多了 `assumptions`，每條含 `id`、`text` 與 `affects`（更正時要重跑的研究項目）。
 - 改了 `src/` 底下會被打包的程式碼後，要執行 `npm run build:workflow` 並把產物一起 commit。CI 的一致性測試（`src/workflow/bundle.test.ts`）會比對重新打包的結果，忘記重新打包就會失敗。
 - 產物不能含 `import`／`require`、`Date.now()`、`Math.random()`、不帶參數的 `new Date()`，同一支測試會檢查，並在模擬的 Workflow 限制下實際執行產物。
+
+## 回歸案例
+
+改了審核或統整的提示詞、審核標準後，用 `evals/replay/cases/` 的固定輸入重放過去實跑發現的失敗，由程式判定有沒有再犯：先 `npm run build:replay`，再請 Claude 執行 Workflow `legwork-replay`。重放會派出真的 agent（審核案例約 US$1–2 一次），超過 1 個 agent 要先取得擁有者同意。案例格式、執行方式與怎麼從新的失敗加案例見 [`evals/replay/README.md`](evals/replay/README.md)；產物 `.claude/workflows/legwork-replay.js` 只在開發時使用，不進版控。
 
 ## 寫檔腳本
 
