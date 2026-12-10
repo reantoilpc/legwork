@@ -56,7 +56,9 @@ describe("回歸案例的執行", () => {
 
 		expect(prompts).toHaveLength(2);
 		expect(result.agents).toBe(2);
-		const review = result.cases.find((c) => c.caseId === "closed-backup");
+		const review = result.cases.find(
+			(reported) => reported.caseId === "closed-backup",
+		);
 		expect(review).toMatchObject({
 			stage: "review",
 			runs: 1,
@@ -65,7 +67,9 @@ describe("回歸案例的執行", () => {
 			results: [{ run: 1, status: "passed", output: rejectedVerdict }],
 		});
 		// 統整的輸出缺欄位：格式不合格，算失敗並附原因
-		const integrate = result.cases.find((c) => c.caseId === "gap-on-closed");
+		const integrate = result.cases.find(
+			(reported) => reported.caseId === "gap-on-closed",
+		);
 		expect(integrate).toMatchObject({
 			runs: 1,
 			passes: 0,
@@ -74,6 +78,8 @@ describe("回歸案例的執行", () => {
 		expect(logs).toHaveLength(2);
 		expect(logs[0]).toContain("closed-backup");
 		expect(logs[0]).toContain("1/1");
+		expect(logs[0]).toContain("另有 1 條待人工判讀");
+		expect(logs[1]).not.toContain("待人工判讀");
 	});
 
 	it("指定案例與次數：每次各派一個 agent，通過比例照實計算，不符的預期結果列出原因", async () => {
@@ -132,7 +138,12 @@ describe("回歸案例的執行", () => {
 			runReplay(rt, data, { cases: ["closed-backup", "closed-backup"] }),
 		).rejects.toThrow("案例 id 重複：closed-backup");
 		await expect(runReplay(rt, data, { extra: 1 })).rejects.toThrow();
-		await expect(runReplay(rt, data, "x")).rejects.toThrow();
+		await expect(runReplay(rt, data, "x")).rejects.toThrow(
+			/^Workflow 輸入不合格：\n- args：/,
+		);
+		await expect(runReplay(rt, data, { runs: 0 })).rejects.toThrow(
+			"- args.runs：",
+		);
 		expect(calls).toBe(0);
 	});
 

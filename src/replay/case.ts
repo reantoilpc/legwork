@@ -198,7 +198,7 @@ function integrateProblems(
 	integrateCase.expectations.forEach((expectation, index) => {
 		if (expectation.kind === "manual") return;
 		const { itemId } = expectation;
-		if (itemId !== "*" && !findItem(pack, itemId)) {
+		if (!findItem(pack, itemId)) {
 			problems.push(
 				`expectations.${index}.itemId：套件裡沒有研究項目「${itemId}」`,
 			);

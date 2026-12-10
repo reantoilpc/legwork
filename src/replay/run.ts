@@ -49,7 +49,7 @@ export async function runReplay(
 			.flatMap(toContractIssues)
 			.map((issue) => ({
 				...issue,
-				path: `args.${issue.path}`,
+				path: issue.path === "" ? "args" : `args.${issue.path}`,
 			}));
 		throw new Error(`Workflow 輸入不合格：\n${formatIssueList(issues)}`);
 	}
@@ -66,10 +66,10 @@ export async function runReplay(
 	if (duplicated.length > 0) {
 		throw new Error(`案例 id 重複：${[...new Set(duplicated)].join("、")}`);
 	}
-	const unknown = selected.filter((id) => !known.includes(id));
-	if (unknown.length > 0) {
+	const unknownIds = selected.filter((id) => !known.includes(id));
+	if (unknownIds.length > 0) {
 		throw new Error(
-			`不認得的案例 id：${unknown.join("、")}；可用的案例：${known.join("、")}`,
+			`不認得的案例 id：${unknownIds.join("、")}；可用的案例：${known.join("、")}`,
 		);
 	}
 	const runs = parsedArgs.data.runs ?? 1;
@@ -89,9 +89,9 @@ export async function runReplay(
 		),
 	);
 	const results = tasks.map(
-		(_, index): RunReport =>
+		(task, index): RunReport =>
 			reports[index] ?? {
-				run: tasks[index]?.run ?? 0,
+				run: task.run,
 				status: "agent-failed",
 				reason: "這一次被中止",
 				output: null,
@@ -105,14 +105,17 @@ export async function runReplay(
 		const passes = runResults.filter(
 			(result) => result.status === "passed",
 		).length;
-		runtime.log(`${replayCase.id}：${passes}/${runResults.length} 次通過`);
+		const manual = manualNotes(replayCase.expectations);
+		runtime.log(
+			`${replayCase.id}：${passes}/${runResults.length} 次通過${manual.length > 0 ? `，另有 ${manual.length} 條待人工判讀` : ""}`,
+		);
 		return {
 			caseId: replayCase.id,
 			title: replayCase.title,
 			stage: replayCase.stage,
 			runs: runResults.length,
 			passes,
-			manual: manualNotes(replayCase.expectations),
+			manual,
 			results: runResults,
 		};
 	});

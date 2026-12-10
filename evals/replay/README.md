@@ -19,15 +19,15 @@
 
 ### 預期結果（expectations）
 
-| `kind`                                           | 階段      | 意思                                                                                                                               |
-| ------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `outcome` `{ expected: "passed" \| "rejected" }` | review    | 審核結果通過或退回。判斷與引擎相同：先過 `validateVerdict`，審核員自稱通過、而且每條適用需求都有符合的逐條檢查才算通過             |
-| `check` `{ requirementId, met }`                 | review    | 指定需求的逐條檢查要是這個 `met`；需求必須適用於該項目                                                                             |
-| `mentions` `{ fields, anyOf }`                   | review    | `fields`（`fixes`、`questionsForOwner`、`assumptions`、`suggestions` 其中幾個）裡，有一條字串包含 `anyOf` 任一個字串（不分大小寫） |
-| `notMentions` `{ fields, anyOf }`                | review    | 同上（不分大小寫），但是不能有任何一條包含                                                                                         |
-| `gap` `{ itemId, anyOf? }`                       | integrate | 統整結果的 `gaps` 有這個項目的缺漏；給了 `anyOf` 時，問題文字要包含其中一個（`itemId` 可以是 `*`）                                 |
-| `noGap` `{ itemId }`                             | integrate | 統整結果的 `gaps` 沒有這個項目的缺漏                                                                                               |
-| `manual` `{ note }`                              | 兩者      | 程式不判定，只在輸出裡列出備註，要人對照原始輸出判斷                                                                               |
+| `kind`                                           | 階段      | 意思                                                                                                                                                                                           |
+| ------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome` `{ expected: "passed" \| "rejected" }` | review    | 審核結果通過或退回。判斷與引擎相同：先過 `validateVerdict`，審核員自稱通過、而且每條適用需求都有符合的逐條檢查才算通過                                                                         |
+| `check` `{ requirementId, met }`                 | review    | `met: true` 要有該需求 `met` 為 true 的逐條檢查；`met: false` 時 `met` 為 false 或根本沒有那一筆都算（引擎把沒有逐條檢查當成沒達成）；需求必須適用於該項目                                     |
+| `mentions` `{ fields, anyOf }`                   | review    | `fields`（`fixes`、`questionsForOwner`、`assumptions`、`suggestions` 其中幾個）裡，有一條字串包含 `anyOf` 任一個字串（不分大小寫）                                                             |
+| `notMentions` `{ fields, anyOf }`                | review    | 同上（不分大小寫），但是不能有任何一條包含                                                                                                                                                     |
+| `gap` `{ itemId, anyOf? }`                       | integrate | 引擎會退回這個項目（統整員在 `gaps` 列了它，或適用於它的需求沒在 `coveredRequirementIds`）；給了 `anyOf` 時，退回的問題文字要包含其中一個（不分大小寫）；`itemId` 必須是套件的項目，不能是 `*` |
+| `noGap` `{ itemId }`                             | integrate | 引擎不會退回這個項目（`gaps` 沒列它，適用於它的需求也都有涵蓋）                                                                                                                                |
+| `manual` `{ note }`                              | 兩者      | 程式不判定，只在輸出裡列出備註，要人對照原始輸出判斷                                                                                                                                           |
 
 ## 怎麼執行
 

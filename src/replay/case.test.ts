@@ -166,7 +166,7 @@ describe("回歸案例對照目前的套件", () => {
 		expect(unknown.join("\n")).toContain("hotels");
 	});
 
-	it("gap 與 noGap 的項目要在套件裡，或是「*」", () => {
+	it("gap 與 noGap 的項目要在套件裡（引擎只退回套件的項目，「*」不會被退回）", () => {
 		const problems = semanticProblems(
 			parsed({
 				...integrateCase,
@@ -178,8 +178,9 @@ describe("回歸案例對照目前的套件", () => {
 			pack,
 		);
 
-		expect(problems).toHaveLength(1);
+		expect(problems).toHaveLength(2);
 		expect(problems[0]).toContain("hotels");
+		expect(problems[1]).toContain("*");
 	});
 });
 

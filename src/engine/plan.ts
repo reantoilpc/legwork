@@ -247,7 +247,7 @@ function resolvePlanLimits(given: Partial<PlanLimits> = {}): PlanLimits {
 	};
 }
 
-interface IntegrationReview {
+export interface IntegrationReview {
 	unresolved: UnresolvedProblem[];
 	assumptions: PlanAssumption[];
 	unattributed: PlanAssumption[];
@@ -256,7 +256,7 @@ interface IntegrationReview {
 }
 
 /** 是否涵蓋全部需求由程式拿需求清單逐條比對，不看統整員有沒有列出缺漏。 */
-function reviewIntegration(
+export function reviewIntegration(
 	input: PlanInput,
 	items: PassedItem[],
 	result: IntegrationResult,

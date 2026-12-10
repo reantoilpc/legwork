@@ -53,11 +53,12 @@ describe("回歸案例的 Workflow 產物", () => {
 		const sights = (
 			pack as { items: { id: string; rubric: string }[] }
 		).items.find((item) => item.id === "sights");
-		expect(
-			prompts.some(({ prompt }) => prompt.includes(sights?.rubric ?? "x")),
-		).toBe(true);
+		if (!sights) throw new Error("套件沒有 sights 項目");
+		expect(prompts.some(({ prompt }) => prompt.includes(sights.rubric))).toBe(
+			true,
+		);
 		// 假 agent 回傳 null：格式不合格，算失敗
-		expect(result.cases.every((c) => c.passes === 0)).toBe(true);
+		expect(result.cases.every((reported) => reported.passes === 0)).toBe(true);
 		expect(logs).toHaveLength(Object.keys(cases).length);
 	});
 

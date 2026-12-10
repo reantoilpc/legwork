@@ -2,12 +2,14 @@ import { formatIssueList, validate } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { PackDefinition } from "../contracts/pack.js";
 import type { ReviewVerdict } from "../contracts/verdict.js";
+import { reviewIntegration } from "../engine/plan.js";
 import {
 	unmetRequirements,
 	validateVerdict,
 } from "../engine/research-review.js";
 import {
 	type Expectation,
+	type IntegrateCase,
 	type IntegrateExpectation,
 	manualNotes,
 	type ReplayCase,
@@ -52,7 +54,7 @@ export function judgeRun(
 		};
 	}
 	return judgeExpectations(replayCase.expectations, (expectation) =>
-		checkIntegration(integrated.value, expectation),
+		checkIntegration(replayCase, pack, integrated.value, expectation),
 	);
 }
 
@@ -116,8 +118,12 @@ function checkReview(
 			const found = verdict.checks.find(
 				(check) => check.requirementId === expectation.requirementId,
 			);
-			if (!found) return "審核結果沒有這條需求的逐條檢查";
-			return found.met === expectation.met ? null : `實際 met: ${found.met}`;
+			// 與引擎相同：沒有逐條檢查等同沒達成
+			const met = found?.met === true;
+			if (met === expectation.met) return null;
+			return found
+				? `實際 met: ${found.met}`
+				: "審核結果沒有這條需求的逐條檢查";
 		}
 		case "mentions": {
 			const texts = fieldTexts(verdict, expectation.fields);
@@ -134,25 +140,33 @@ function checkReview(
 	}
 }
 
+/** 以引擎退回項目的依據判定：統整員列的缺漏，加上程式比對出沒涵蓋的需求。 */
 function checkIntegration(
+	integrateCase: IntegrateCase,
+	pack: PackDefinition,
 	result: IntegrationResult,
 	expectation: Checkable<IntegrateExpectation>,
 ): string | null {
+	const { retries } = reviewIntegration(
+		{
+			requirements: integrateCase.requirements,
+			pack,
+			now: integrateCase.now,
+		},
+		integrateCase.items,
+		result,
+	);
+	const problems = retries.get(expectation.itemId);
 	switch (expectation.kind) {
 		case "gap": {
-			const itemGaps = result.gaps.filter(
-				(gap) => gap.itemId === expectation.itemId,
-			);
-			if (itemGaps.length === 0) return "沒有這個項目的缺漏";
+			if (!problems) return "引擎不會退回這個項目";
 			const { anyOf } = expectation;
-			return !anyOf || itemGaps.some((gap) => containsAny(gap.problem, anyOf))
+			return !anyOf || problems.some((problem) => containsAny(problem, anyOf))
 				? null
-				: "這個項目有缺漏，但問題沒有提到指定的關鍵字";
+				: "這個項目會被退回，但問題沒有提到指定的關鍵字";
 		}
 		case "noGap":
-			return result.gaps.some((gap) => gap.itemId === expectation.itemId)
-				? "這個項目卻有缺漏"
-				: null;
+			return problems ? `引擎會退回這個項目：${problems.join("；")}` : null;
 	}
 }
 
