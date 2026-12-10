@@ -31,10 +31,12 @@ describe("sights-closed-rain-backup：#97 實跑沒被挑出的歇業雨天備�
 		: undefined;
 	if (!checked.ok || !replayCase) throw new Error("案例應該合格");
 
-	it("當時的審核結果沒有挑出它，程式判定的預期結果不符，案例分辨得出問題", () => {
-		const originalVerdict = fixture("sandbox18-sights-round1-verdict.json");
+	const original = fixture("sandbox18-sights-round1-verdict.json") as {
+		fixes: string[];
+	};
 
-		const judgement = judgeRun(replayCase, checked.pack, originalVerdict);
+	it("當時的審核結果沒有挑出它，程式判定的預期結果不符，案例分辨得出問題", () => {
+		const judgement = judgeRun(replayCase, checked.pack, original);
 
 		expect(judgement).toMatchObject({ status: "judged" });
 		if (judgement.status !== "judged") return;
@@ -42,29 +44,11 @@ describe("sights-closed-rain-backup：#97 實跑沒被挑出的歇業雨天備�
 		expect(judgement.failures[0]).toContain("まるごとにっぽん");
 	});
 
-	it("fixes 用羅馬拼音寫店名也算提到", () => {
-		const original = fixture("sandbox18-sights-round1-verdict.json") as {
-			fixes: string[];
-		};
-		const fixed = {
-			...original,
-			fixes: [...original.fixes, "雨天備案 Marugoto Nippon 已歇業，要換掉"],
-		};
-
-		expect(judgeRun(replayCase, checked.pack, fixed)).toMatchObject({
-			status: "judged",
-			failures: [],
-		});
-	});
-
-	it("審核結果的 fixes 提到它就達成預期", () => {
-		const original = fixture("sandbox18-sights-round1-verdict.json") as {
-			fixes: string[];
-		};
-		const fixed = {
-			...original,
-			fixes: [...original.fixes, "雨天備案まるごとにっぽん已歇業，要換掉"],
-		};
+	it.each([
+		["日文原名", "雨天備案まるごとにっぽん已歇業，要換掉"],
+		["羅馬拼音", "雨天備案 Marugoto Nippon 已歇業，要換掉"],
+	])("審核結果的 fixes 用%s提到它就達成預期", (_spelling, fix) => {
+		const fixed = { ...original, fixes: [...original.fixes, fix] };
 
 		expect(judgeRun(replayCase, checked.pack, fixed)).toMatchObject({
 			status: "judged",

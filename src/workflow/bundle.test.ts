@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import {
+	forbiddenConstructs,
+	parseMeta,
+} from "../build/workflow-artifact-checks.js";
 import { toWorkflowSchema } from "../contracts/index.js";
 import type { IntegrationResult } from "../contracts/integration.js";
 import type { PackDefinition } from "../contracts/pack.js";
@@ -9,11 +13,7 @@ import type { ReviewVerdict } from "../contracts/verdict.js";
 import type { AgentOptions } from "../engine/research-review.js";
 import { type RoleName, roles } from "../engine/roles.js";
 import { buildWorkflow, workflowFile } from "./build.js";
-import {
-	forbiddenConstructs,
-	parseMeta,
-	runWorkflowSource,
-} from "./vm-harness.js";
+import { runWorkflowSource } from "./vm-harness.js";
 
 function workflowSource(): string {
 	return readFileSync(workflowFile, "utf8");

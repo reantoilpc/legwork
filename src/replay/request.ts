@@ -30,11 +30,14 @@ export function replayRequest(
 		: integrateRequest(replayCase, pack);
 }
 
-function reviewRequest(c: ReviewCase, pack: PackDefinition): ReplayRequest {
-	const { item, requirements } = reviewTarget(c, pack);
+function reviewRequest(
+	reviewCase: ReviewCase,
+	pack: PackDefinition,
+): ReplayRequest {
+	const { item, requirements } = reviewTarget(reviewCase, pack);
 	const dependencies = (item.dependsOn ?? []).flatMap((id) => {
 		const dependencyItem = findItem(pack, id);
-		const research = c.dependencies[id];
+		const research = reviewCase.dependencies[id];
 		return dependencyItem && research
 			? [{ item: dependencyItem, research }]
 			: [];
@@ -43,13 +46,13 @@ function reviewRequest(c: ReviewCase, pack: PackDefinition): ReplayRequest {
 		prompt: reviewPrompt(
 			item,
 			requirements,
-			c.research,
+			reviewCase.research,
 			[],
 			dependencies,
 			null,
 		),
 		options: {
-			label: `回歸審核：${c.id}`,
+			label: `回歸審核：${reviewCase.id}`,
 			phase: "Review",
 			schema: toWorkflowSchema("verdict"),
 			...roles.review,
@@ -58,17 +61,21 @@ function reviewRequest(c: ReviewCase, pack: PackDefinition): ReplayRequest {
 }
 
 function integrateRequest(
-	c: IntegrateCase,
+	integrateCase: IntegrateCase,
 	pack: PackDefinition,
 ): ReplayRequest {
 	return {
 		prompt: integrationPrompt(
-			{ requirements: c.requirements, pack, now: c.now },
-			c.items,
+			{
+				requirements: integrateCase.requirements,
+				pack,
+				now: integrateCase.now,
+			},
+			integrateCase.items,
 			[],
 		),
 		options: {
-			label: `回歸統整：${c.id}`,
+			label: `回歸統整：${integrateCase.id}`,
 			phase: "Integrate",
 			schema: toWorkflowSchema("integration"),
 			...roles.integrate,

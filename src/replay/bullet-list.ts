@@ -1,3 +1,3 @@
-export function bulletList(problems: string[]): string {
-	return problems.map((problem) => `- ${problem}`).join("\n");
+export function bulletList(lines: string[]): string {
+	return lines.map((line) => `- ${line}`).join("\n");
 }

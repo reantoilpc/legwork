@@ -9,13 +9,7 @@ import { checkReplayData, type ReplayData } from "./check.js";
 import { judgeRun } from "./judge.js";
 import { replayRequest } from "./request.js";
 
-/**
- * - `passed`：全部程式判定的預期結果都達成。
- * - `failed`：格式合格，但有預期結果沒達成，見 failures。
- * - `invalid-format`：agent 的輸出不符契約，不判定，原因在 reason。
- * - `agent-failed`：agent 呼叫丟出例外或被中止，原因在 reason。
- * `output` 是 agent 的原始輸出。
- */
+/** `agent-failed` 也包含 agent 被中止；`output` 是 agent 的原始輸出。 */
 export type RunReport = { run: number } & (
 	| { status: "passed"; output: unknown }
 	| { status: "failed"; failures: string[]; output: unknown }
@@ -68,6 +62,10 @@ export async function runReplay(
 	const { pack } = checked;
 	const known = Object.keys(data.cases);
 	const selected = parsedArgs.data.cases ?? known;
+	const duplicated = selected.filter((id, i) => selected.indexOf(id) !== i);
+	if (duplicated.length > 0) {
+		throw new Error(`案例 id 重複：${[...new Set(duplicated)].join("、")}`);
+	}
 	const unknown = selected.filter((id) => !known.includes(id));
 	if (unknown.length > 0) {
 		throw new Error(
@@ -100,23 +98,25 @@ export async function runReplay(
 			},
 	);
 
-	const reported = cases.map((replayCase): CaseReport => {
-		const own = tasks.flatMap(({ replayCase: c }, index) =>
-			c === replayCase && results[index] ? [results[index]] : [],
+	const caseResults = cases.map((replayCase): CaseReport => {
+		const runResults = tasks.flatMap((task, index) =>
+			task.replayCase === replayCase && results[index] ? [results[index]] : [],
 		);
-		const passes = own.filter((result) => result.status === "passed").length;
-		runtime.log(`${replayCase.id}：${passes}/${own.length} 次通過`);
+		const passes = runResults.filter(
+			(result) => result.status === "passed",
+		).length;
+		runtime.log(`${replayCase.id}：${passes}/${runResults.length} 次通過`);
 		return {
 			caseId: replayCase.id,
 			title: replayCase.title,
 			stage: replayCase.stage,
-			runs: own.length,
+			runs: runResults.length,
 			passes,
 			manual: manualNotes(replayCase.expectations),
-			results: own,
+			results: runResults,
 		};
 	});
-	return { cases: reported, agents: tasks.length };
+	return { cases: caseResults, agents: tasks.length };
 }
 
 async function runOnce(

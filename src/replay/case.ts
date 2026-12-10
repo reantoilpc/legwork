@@ -126,12 +126,15 @@ export function manualNotes(expectations: Expectation[]): string[] {
 
 /** 通過 semanticProblems 之後取審核項目與適用的需求；項目不在套件裡是違反前置檢查，直接丟錯。 */
 export function reviewTarget(
-	c: ReviewCase,
+	reviewCase: ReviewCase,
 	pack: PackDefinition,
 ): { item: ResearchItem; requirements: Requirement[] } {
-	const item = findItem(pack, c.itemId);
-	if (!item) throw new Error(`套件裡沒有研究項目「${c.itemId}」`);
-	return { item, requirements: applicableRequirements(c.requirements, item) };
+	const item = findItem(pack, reviewCase.itemId);
+	if (!item) throw new Error(`套件裡沒有研究項目「${reviewCase.itemId}」`);
+	return {
+		item,
+		requirements: applicableRequirements(reviewCase.requirements, item),
+	};
 }
 
 /** 案例對照目前的套件：項目、依賴與需求編號都要對得上，套件改了案例沒跟上時在這裡被發現。 */
@@ -143,12 +146,15 @@ export function semanticProblems(
 	return integrateProblems(replayCase, pack);
 }
 
-function reviewProblems(c: ReviewCase, pack: PackDefinition): string[] {
-	const item = findItem(pack, c.itemId);
-	if (!item) return [`itemId：套件裡沒有研究項目「${c.itemId}」`];
+function reviewProblems(
+	reviewCase: ReviewCase,
+	pack: PackDefinition,
+): string[] {
+	const item = findItem(pack, reviewCase.itemId);
+	if (!item) return [`itemId：套件裡沒有研究項目「${reviewCase.itemId}」`];
 	const problems: string[] = [];
 	const expected = item.dependsOn ?? [];
-	const given = Object.keys(c.dependencies);
+	const given = Object.keys(reviewCase.dependencies);
 	for (const id of expected.filter((id) => !given.includes(id))) {
 		problems.push(`dependencies：缺少「${item.id}」目前依賴的項目「${id}」`);
 	}
@@ -156,13 +162,15 @@ function reviewProblems(c: ReviewCase, pack: PackDefinition): string[] {
 		problems.push(`dependencies：「${id}」不是「${item.id}」目前依賴的項目`);
 	}
 	const applicable = new Set(
-		applicableRequirements(c.requirements, item).map(({ id }) => id),
+		applicableRequirements(reviewCase.requirements, item).map(({ id }) => id),
 	);
 	if (applicable.size === 0) {
 		problems.push(`requirements：沒有適用於「${item.id}」的需求`);
 	}
-	const known = new Set(c.requirements.requirements.map(({ id }) => id));
-	c.expectations.forEach((expectation, index) => {
+	const known = new Set(
+		reviewCase.requirements.requirements.map(({ id }) => id),
+	);
+	reviewCase.expectations.forEach((expectation, index) => {
 		if (expectation.kind !== "check") return;
 		const id = expectation.requirementId;
 		const path = `expectations.${index}.requirementId`;
@@ -175,16 +183,19 @@ function reviewProblems(c: ReviewCase, pack: PackDefinition): string[] {
 	return problems;
 }
 
-function integrateProblems(c: IntegrateCase, pack: PackDefinition): string[] {
+function integrateProblems(
+	integrateCase: IntegrateCase,
+	pack: PackDefinition,
+): string[] {
 	const problems: string[] = [];
-	const given = c.items.map(({ itemId }) => itemId);
+	const given = integrateCase.items.map(({ itemId }) => itemId);
 	for (const item of pack.items.filter(({ id }) => !given.includes(id))) {
 		problems.push(`items：缺少套件的研究項目「${item.id}」`);
 	}
 	for (const id of given.filter((id) => !findItem(pack, id))) {
 		problems.push(`items：套件裡沒有研究項目「${id}」`);
 	}
-	c.expectations.forEach((expectation, index) => {
+	integrateCase.expectations.forEach((expectation, index) => {
 		if (expectation.kind === "manual") return;
 		const { itemId } = expectation;
 		if (itemId !== "*" && !findItem(pack, itemId)) {
@@ -210,13 +221,13 @@ export function checkCaseFiles(
 		const parsed = parseReplayCase(raw);
 		if (!parsed.ok) return parsed.problems.map((p) => `${name}：${p}`);
 		cases[name] = parsed.value;
-		const own = [
+		const caseProblems = [
 			...(parsed.value.id === name
 				? []
 				: [`id：「${parsed.value.id}」必須與檔名「${name}」相同`]),
 			...semanticProblems(parsed.value, pack),
 		];
-		return own.map((p) => `${name}：${p}`);
+		return caseProblems.map((p) => `${name}：${p}`);
 	});
 	return problems.length > 0 ? { ok: false, problems } : { ok: true, cases };
 }

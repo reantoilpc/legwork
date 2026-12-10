@@ -31,13 +31,15 @@
 
 ## 怎麼執行
 
+> **每次執行前都要先重新建置。** 提示詞與套件是在 `npm run build:replay` 當下內嵌進產物的；忘了重建，測到的就是舊版。Workflow 腳本不能讀檔，所以執行時沒辦法檢查產物是否過期。
+
 1. 產生 Workflow（只在開發這個 repo 時用，產物不進版控，資料 repo 不會有它）：
 
    ```
    npm run build:replay
    ```
 
-   產物 `.claude/workflows/legwork-replay.js` 會內嵌建置當下的套件與全部案例檔；改了提示詞、套件或案例後要重新建置。建置時案例不合格（契約、案例 id 與檔名、項目或需求編號對不上目前的套件）會直接失敗。
+   產物 `.claude/workflows/legwork-replay.js` 會內嵌建置當下的套件與全部案例檔；改了提示詞、套件或案例後一定要重新建置。建置時案例不合格（契約、案例 id 與檔名、項目或需求編號對不上目前的套件）會直接失敗。
 
 2. 請 Claude 執行 Workflow `legwork-replay`，參數：
 
@@ -46,7 +48,7 @@
    | `cases` | 全部案例 | 要跑的案例 id 陣列                               |
    | `runs`  | 1        | 每個案例重放幾次；LLM 輸出不穩定時用來看通過比例 |
 
-   不認得的案例 id 或不合格的參數，會在派出任何 agent 之前就停下。
+   不認得、重複的案例 id 或不合格的參數，會在派出任何 agent 之前就停下。
 
 3. `npm test` 會檢查所有案例檔合格、提示詞確實用目前的套件重建、各種預期結果的判定與重放流程（以假 agent，不花錢）。
 
@@ -88,7 +90,8 @@
      | select(.type=="tool_use" and .name=="Workflow" and .input.name=="legwork-plan")
      | "\(.id)\t\($run[.id])"' "$SESSION"
 
-   # 需求清單與 now：上一步挑出的那次呼叫（$TOOL_USE_ID）的 args
+   # 需求清單與 now：上一步挑出的那次呼叫（$TOOL_USE_ID）的 args。
+   # 只適用不是修正假設（args 沒有 revise）的執行，含沒跑完的；修正假設的執行見下方說明
    jq -c --arg id "$TOOL_USE_ID" 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .id==$id) | .input.args.requirements' "$SESSION"
    jq -r --arg id "$TOOL_USE_ID" 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .id==$id) | .input.args.now' "$SESSION"
 
@@ -101,6 +104,8 @@
    # 統整案例的 items：規劃結果裡通過的項目；plan-result.json 在資料 repo 該趟旅行的資料夾，由 save-plan-result.mjs 寫入
    jq -c '[.items[] | select(.status=="passed")]' plan-result.json
    ```
+
+   **修正假設的執行**：引擎會把更正需求附加進需求清單，審核與統整看到的是附加後的清單，不是 `args.requirements`（`src/engine/plan.ts`、`src/engine/revise.ts`）。這份實際清單在該趟旅行資料夾的 `plan-result.json` 的 `requirements`（與 `requirements.json` 相同），`jq -c .requirements plan-result.json` 取出；session 紀錄裡 Workflow 的 tool_result 只有摘要，不含結果。判斷方式：該次呼叫的 `args` 有 `revise` 欄位就是修正假設。
 
    統整案例的 `now` 就是同一次 `legwork-plan` 呼叫的 `args.now`（上面第三段），統整員看到的「今天」要與當時一致。
 

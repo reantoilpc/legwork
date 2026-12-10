@@ -96,14 +96,14 @@ function expectationLabel(expectation: Expectation): string {
 
 /** 回傳 null 表示達成，否則是簡短的不符原因。 */
 function checkReview(
-	c: ReviewCase,
+	reviewCase: ReviewCase,
 	pack: PackDefinition,
 	verdict: ReviewVerdict,
 	expectation: Checkable<ReviewExpectation>,
 ): string | null {
 	switch (expectation.kind) {
 		case "outcome": {
-			const { requirements } = reviewTarget(c, pack);
+			const { requirements } = reviewTarget(reviewCase, pack);
 			const unmet = unmetRequirements(verdict, requirements);
 			// 與引擎相同：審核員自稱通過還不夠，每條適用需求都要有符合的逐條檢查
 			const passed = verdict.pass && unmet.length === 0;
@@ -140,12 +140,12 @@ function checkIntegration(
 ): string | null {
 	switch (expectation.kind) {
 		case "gap": {
-			const own = result.gaps.filter(
+			const itemGaps = result.gaps.filter(
 				(gap) => gap.itemId === expectation.itemId,
 			);
-			if (own.length === 0) return "沒有這個項目的缺漏";
+			if (itemGaps.length === 0) return "沒有這個項目的缺漏";
 			const { anyOf } = expectation;
-			return !anyOf || own.some((gap) => containsAny(gap.problem, anyOf))
+			return !anyOf || itemGaps.some((gap) => containsAny(gap.problem, anyOf))
 				? null
 				: "這個項目有缺漏，但問題沒有提到指定的關鍵字";
 		}

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	forbiddenConstructs,
 	parseMeta,
-	runWorkflowSource,
-} from "../workflow/vm-harness.js";
+} from "../build/workflow-artifact-checks.js";
+import { runWorkflowSource } from "../workflow/vm-harness.js";
 import { buildReplayWorkflow } from "./build.js";
 import { readReplayInputs } from "./files.js";
 

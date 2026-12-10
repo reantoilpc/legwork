@@ -128,6 +128,9 @@ describe("回歸案例的執行", () => {
 		await expect(runReplay(rt, data, { runs: 0 })).rejects.toThrow("runs");
 		await expect(runReplay(rt, data, { runs: 1.5 })).rejects.toThrow("runs");
 		await expect(runReplay(rt, data, { cases: [] })).rejects.toThrow("cases");
+		await expect(
+			runReplay(rt, data, { cases: ["closed-backup", "closed-backup"] }),
+		).rejects.toThrow("案例 id 重複：closed-backup");
 		await expect(runReplay(rt, data, { extra: 1 })).rejects.toThrow();
 		await expect(runReplay(rt, data, "x")).rejects.toThrow();
 		expect(calls).toBe(0);
