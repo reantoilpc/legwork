@@ -159,6 +159,39 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 	});
 
+	it("景點的研究範圍與審核標準：排定景點與雨天備案都要確認仍在營業，沒有第二個佐證標「仍在營業未確認」，來源寫明歇業或網域轉到無關網站又沒有佐證就不排（sandbox18、#97）", () => {
+		const { researchBrief, rubric } = find("sights");
+		for (const keyword of [
+			"排定的景點與雨天備案都要確認仍在營業",
+			"不能只靠沒有閉館公告",
+			"要有官方網站、官方社群 6 個月內有日期的貼文或售票頁等第二個佐證",
+			"否則標「仍在營業未確認」",
+			"來源寫明已歇業、閉館或停業，或官網網域已轉到無關網站，又沒有 6 個月內的佐證證明仍在營業，就不要排，改找其他地點",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		expect(researchBrief.endsWith("住宿到景點的交通與時間由交通項目負責")).toBe(
+			true,
+		);
+		for (const keyword of [
+			"排定的景點或雨天備案沒有第二個佐證證明仍在營業、又沒有標「仍在營業未確認」",
+			"來源寫明已歇業、閉館或停業，或官網網域已轉到無關網站，卻沒有 6 個月內的佐證證明仍在營業",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("統整標準：仍在營業未確認的景點要在說明寫明，依賴項目發現上游景點已歇業要寫進 gaps 退回排定它的項目（sandbox18、#97）", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.integratorRubric;
+		for (const keyword of [
+			"景點或雨天備案標「仍在營業未確認」的，要在該筆的說明寫明",
+			"依賴項目的研究結果指出上游排定的地點已歇業、閉館或停業時，這是跨項目衝突，不適用研究項目審核標準已接受的例外，要寫進 gaps 退回排定它的項目改排，不要沿用",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
 	it("餐廳的研究範圍：每天只選一家午餐與一家晚餐，在當天景點或住宿附近，不查早餐點心與備用餐廳，機上或住宿已含的餐不用查", () => {
 		const brief = find("restaurants").researchBrief;
 		for (const keyword of [
