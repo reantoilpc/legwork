@@ -438,12 +438,6 @@ describe("研究與審核迴圈", () => {
 		});
 
 		describe("審核員回報上一輪退回的問題修好沒", () => {
-			const fixedReport = (fixed: boolean[], problems: string[]) =>
-				fixed.map((isFixed, index) => ({
-					problem: problems[index] ?? "",
-					fixed: isFixed,
-				}));
-
 			it("沒達成的需求沒變，但審核員回報上一輪的問題修好了，照常重查（sandbox20）", async () => {
 				const { run, calls } = runtime({
 					review: {
@@ -451,14 +445,13 @@ describe("研究與審核迴圈", () => {
 							failing("restaurants"),
 							failing("restaurants", {
 								fixes: ["補上地址"],
-								previousProblemsFixed: fixedReport(
-									[true],
-									["補上營業時間的來源"],
-								),
+								previousProblemsFixed: [
+									{ problem: "補上營業時間的來源", fixed: true },
+								],
 							}),
 							failing("restaurants", {
 								fixes: ["補上地址"],
-								previousProblemsFixed: fixedReport([false], ["補上地址"]),
+								previousProblemsFixed: [{ problem: "補上地址", fixed: false }],
 							}),
 						],
 					},
@@ -480,10 +473,9 @@ describe("研究與審核迴圈", () => {
 						restaurants: [
 							failing("restaurants"),
 							failing("restaurants", {
-								previousProblemsFixed: fixedReport(
-									[false],
-									["補上營業時間的來源"],
-								),
+								previousProblemsFixed: [
+									{ problem: "補上營業時間的來源", fixed: false },
+								],
 							}),
 						],
 					},
@@ -504,10 +496,10 @@ describe("研究與審核迴圈", () => {
 						restaurants: [
 							failing("restaurants"),
 							failing("restaurants", {
-								previousProblemsFixed: fixedReport(
-									[true, true],
-									["補上營業時間的來源", "多出來的"],
-								),
+								previousProblemsFixed: [
+									{ problem: "補上營業時間的來源", fixed: true },
+									{ problem: "多出來的", fixed: true },
+								],
 							}),
 						],
 					},
@@ -521,14 +513,28 @@ describe("研究與審核迴圈", () => {
 				});
 			});
 
-			it("審核員沒有回報時（舊格式），照需求集合判斷", async () => {
+			it("中間一輪審核格式不合格時，下一輪沒有比較基準，不拿過期的問題清單比較", async () => {
 				const { run, calls } = runtime({
-					review: { restaurants: [failing("restaurants")] },
+					review: {
+						restaurants: [
+							failing("restaurants"),
+							{ oops: true },
+							failing("restaurants", {
+								previousProblemsFixed: [
+									{ problem: "補上營業時間的來源", fixed: false },
+								],
+							}),
+						],
+					},
 				});
 
-				await run({ limits: { maxRounds: 3 } });
+				const result = await run({ limits: { maxRounds: 4 } });
 
-				expect(researchRounds(calls)).toBe(2);
+				expect(researchRounds(calls)).toBe(4);
+				expect(item(result, "restaurants")).toMatchObject({
+					rounds: 4,
+					stopReason: "max-rounds",
+				});
 			});
 
 			it("第 1 輪審核提示詞不要求回報；重審提示詞要求每個上一輪退回的問題都回報修好沒", async () => {

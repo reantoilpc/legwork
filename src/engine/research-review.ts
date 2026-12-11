@@ -381,7 +381,7 @@ export class ResearchSession {
 							"只剩要問擁有者的問題，重查無法解決",
 						]);
 					}
-					const problemsReviewedAgainst = baseline?.problems ?? null;
+					const reviewedProblems = baseline?.problems ?? null;
 					problems = reviewProblems(verdict, unmet);
 					baseline = { research, problems };
 					if (
@@ -391,7 +391,7 @@ export class ResearchSession {
 							previousVerdict,
 							verdict,
 							requirements,
-							problemsReviewedAgainst,
+							reviewedProblems,
 						)
 					) {
 						runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
