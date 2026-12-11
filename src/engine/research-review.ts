@@ -588,7 +588,9 @@ function reviewAssumptions(
 /**
  * 有進展的情況：沒達成的需求和上一輪不同（有需求變成達成，或出現新的沒達成需求，即安排改了），
  * 或審核員回報上一輪退回的問題至少修好一條。fixes 條數不列入：研究員換了安排後審核員常挑出新問題（#65 沙箱實跑）。
- * 回報欄位缺漏、或條數和 reviewedProblems 對不上時視為沒回報，只比需求集合。
+ * 回報條數和 reviewedProblems 對得上才算有效回報：有效回報有修好的就是進展；沒修好時只比需求集合
+ * （上一輪需求都已達成、只剩 fixes 也比得了：集合沒變就是沒進展）。
+ * 沒有有效回報（欄位缺漏、或條數對不上）時只比需求集合，上一輪需求都已達成就無從比較，視為有進展。
  */
 function madeProgress(
 	previous: ReviewVerdict,
@@ -597,19 +599,15 @@ function madeProgress(
 	reviewedProblems: string[] | null,
 ): boolean {
 	const report = current.previousProblemsFixed;
-	if (
-		report &&
-		reviewedProblems &&
-		report.length === reviewedProblems.length &&
-		report.some((entry) => entry.fixed)
-	) {
-		return true;
-	}
+	const validReport =
+		report !== undefined &&
+		reviewedProblems !== null &&
+		report.length === reviewedProblems.length;
+	if (validReport && report.some((entry) => entry.fixed)) return true;
 	const ids = (verdict: ReviewVerdict) =>
 		unmetRequirements(verdict, requirements).map((r) => r.id);
 	const before = ids(previous);
-	// 需求都已達成時無從比較
-	if (before.length === 0) return true;
+	if (before.length === 0 && !validReport) return true;
 	const after = new Set(ids(current));
 	return after.size !== before.length || before.some((id) => !after.has(id));
 }

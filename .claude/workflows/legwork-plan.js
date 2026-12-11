@@ -6895,7 +6895,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     ),
     /** 不影響行程可行性、補上會更好的細節；不妨礙通過，會轉成行前待辦。 */
     suggestions: array(NonEmptyText),
-    /** 重審（提示詞帶有「當時退回的問題」）時填：依該清單的順序，每個問題一筆，回報這輪修好了沒；第一輪審核不填。`problem` 抄自該清單，供對照與日後稽核規劃結果；引擎只用順序、條數與 `fixed`。 */
+    /** 重審（提示詞帶有「當時退回的問題」）時填：依該清單的順序，每個問題一筆，回報這輪修好了沒；第一輪審核不填。`problem` 抄自該清單，供對照與日後稽核規劃結果；引擎只用條數與 `fixed`。 */
     previousProblemsFixed: array(strictObject({ problem: NonEmptyText, fixed: boolean2() })).optional()
   }).superRefine((verdict, ctx) => {
     reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);
@@ -7422,12 +7422,11 @@ ${formatIssueList(issues)}`;
   }
   function madeProgress(previous, current, requirements, reviewedProblems) {
     const report = current.previousProblemsFixed;
-    if (report && reviewedProblems && report.length === reviewedProblems.length && report.some((entry) => entry.fixed)) {
-      return true;
-    }
+    const validReport = report !== void 0 && reviewedProblems !== null && report.length === reviewedProblems.length;
+    if (validReport && report.some((entry) => entry.fixed)) return true;
     const ids = (verdict) => unmetRequirements(verdict, requirements).map((r) => r.id);
     const before = ids(previous);
-    if (before.length === 0) return true;
+    if (before.length === 0 && !validReport) return true;
     const after = new Set(ids(current));
     return after.size !== before.length || before.some((id) => !after.has(id));
   }

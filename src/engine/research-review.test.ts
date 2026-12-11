@@ -374,7 +374,15 @@ describe("研究與審核迴圈", () => {
 				"審核員",
 				{
 					review: {
-						restaurants: [failing("restaurants"), null, failing("restaurants")],
+						restaurants: [
+							failing("restaurants"),
+							null,
+							failing("restaurants", {
+								previousProblemsFixed: [
+									{ problem: "補上營業時間的來源", fixed: false },
+								],
+							}),
+						],
 					},
 				},
 			],
@@ -513,13 +521,14 @@ describe("研究與審核迴圈", () => {
 				});
 			});
 
-			it("中間一輪審核格式不合格時，下一輪沒有比較基準，不拿過期的問題清單比較", async () => {
+			it("需求都已達成、只剩 fixes，審核員回報一條都沒修好、需求集合也沒變時提早停", async () => {
+				const met = { checks: passing("restaurants").checks };
 				const { run, calls } = runtime({
 					review: {
 						restaurants: [
-							failing("restaurants"),
-							{ oops: true },
+							failing("restaurants", met),
 							failing("restaurants", {
+								...met,
 								previousProblemsFixed: [
 									{ problem: "補上營業時間的來源", fixed: false },
 								],
@@ -528,11 +537,31 @@ describe("研究與審核迴圈", () => {
 					},
 				});
 
-				const result = await run({ limits: { maxRounds: 4 } });
+				const result = await run({ limits: { maxRounds: 3 } });
 
-				expect(researchRounds(calls)).toBe(4);
+				expect(researchRounds(calls)).toBe(2);
 				expect(item(result, "restaurants")).toMatchObject({
-					rounds: 4,
+					rounds: 2,
+					stopReason: "no-progress",
+				});
+			});
+
+			it("需求都已達成、只剩 fixes，審核員沒回報時無從比較，照常重查", async () => {
+				const met = { checks: passing("restaurants").checks };
+				const { run, calls } = runtime({
+					review: {
+						restaurants: [
+							failing("restaurants", met),
+							failing("restaurants", met),
+							failing("restaurants", met),
+						],
+					},
+				});
+
+				const result = await run({ limits: { maxRounds: 3 } });
+
+				expect(researchRounds(calls)).toBe(3);
+				expect(item(result, "restaurants")).toMatchObject({
 					stopReason: "max-rounds",
 				});
 			});
