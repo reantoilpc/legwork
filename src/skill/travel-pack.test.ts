@@ -159,50 +159,67 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 	});
 
-	it("景點的研究要點與審核標準共用同一組核心定義（sandbox18、#97）", () => {
-		const { researchBrief, rubric } = find("sights");
+	it("景點、餐廳、購物、實用資訊的研究要點與審核標準共用同一組仍在營業的定義與標籤（sandbox18、#97、#100）", () => {
 		const stillOpenProof =
-			"官方網站，或官方社群 6 個月內（從讀取日期往回算）有日期的貼文，或官方售票頁，只靠沒有閉館公告不算";
+			"官方網站，或官方社群 6 個月內（從讀取日期往回算）有日期的貼文，或官方售票或訂位頁，只靠沒有閉館或閉店公告不算";
 		const closureSigns =
-			"寫明已歇業、閉館（不再開館，不是休館日或每天的閉館時間）、停業，或長期休館且沒寫明行程日期前重新開放，或官網網域已轉到無關網站";
+			"寫明已歇業、閉館或閉店（不再營業，不是公休日或每天的打烊時間）、停業，或長期休館或休業且沒寫明行程日期前重新開放，或官網網域已轉到無關網站";
 		const closureRebuttal =
-			"6 個月內（從讀取日期往回算）、日期不早於歇業跡象的官方公告或貼文，證明仍在營業或寫明行程日期前重新開放（歇業跡象沒有日期就只看 6 個月內），或可預訂行程日期的官方售票頁";
-		for (const text of [researchBrief, rubric]) {
-			expect(text).toContain(stillOpenProof);
-			expect(text).toContain(closureSigns);
-			expect(text).toContain(closureRebuttal);
-		}
-		for (const keyword of [
-			"沒有就標「仍在營業未確認」",
-			"查證時讀到的來源（不論是否引用）有歇業跡象時要在說明寫明",
-			"沒有能推翻它的佐證就不要排，改找其他地點",
-		]) {
-			expect(researchBrief).toContain(keyword);
-		}
-		for (const keyword of [
-			"排定的景點或雨天備案沒有仍在營業的佐證、又沒有標「仍在營業未確認」，不通過",
-			"排定的景點或雨天備案有歇業跡象、卻沒有能推翻它的佐證，不通過",
-		]) {
-			expect(rubric).toContain(keyword);
+			"6 個月內（從讀取日期往回算）、日期不早於歇業跡象的官方公告或貼文，證明仍在營業或寫明行程日期前重新開放（歇業跡象沒有日期就只看 6 個月內），或可預訂行程日期的官方售票或訂位頁";
+		for (const id of ["sights", "restaurants", "shopping", "practical"]) {
+			const { researchBrief, rubric } = find(id);
+			for (const text of [researchBrief, rubric]) {
+				expect(text).toContain(stillOpenProof);
+				expect(text).toContain(closureSigns);
+				expect(text).toContain(closureRebuttal);
+				expect(text).toContain("仍在營業未確認");
+			}
+			expect(rubric).toContain(
+				"沒有仍在營業的佐證、又沒有標「仍在營業未確認」",
+			);
+			expect(rubric).toContain("有歇業跡象、卻沒有能推翻它的佐證");
 		}
 	});
 
-	it("統整標準：未確認的景點寫進 note 並標 provenance unconfirmed，景點項目沒有能推翻的佐證才退回，有佐證就不退回並列兩邊依據（sandbox18、#97）", () => {
+	it("歇業跡象又推翻不了時的處理：景點、餐廳、實用資訊改找其他地點，購物不換店也不排進時間軸或有空再去並寫明依據（#100）", () => {
+		for (const id of ["sights", "restaurants", "practical"]) {
+			expect(find(id).researchBrief).toContain(
+				"沒有能推翻它的佐證就不要排，改找其他",
+			);
+		}
+		const shopping = find("shopping");
+		expect(shopping.researchBrief).toContain("清單是擁有者給的，不自行換店");
+		expect(shopping.researchBrief).toContain(
+			"不排進時間軸，也不列為有空再去，報告寫明歇業依據",
+		);
+		expect(shopping.rubric).toContain("還是排進時間軸或列為有空再去");
+		expect(find("practical").researchBrief).toContain("只限兒科診所與夜間急診");
+		expect(find("practical").researchBrief).toContain(
+			"代表處與當地緊急電話不適用",
+		);
+	});
+
+	it("統整標準：四個項目標未確認的都寫進 note 並標 provenance unconfirmed，其他項目的研究結果有歇業跡象而該項目推翻不了就退回，購物清單的歇業店寫進 todos（sandbox18、#97、#100）", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		const rubric = result.value.integratorRubric;
 		for (const keyword of [
+			"景點、餐廳、購物與實用資訊（兒科診所與夜間急診）標「仍在營業未確認」的",
 			"寫在該筆的 note（雨天備案寫在 rainPlan 的 detail）",
 			"provenance status 也標 unconfirmed",
-			"景點項目排定的景點或雨天備案有歇業跡象",
-			"照景點審核標準的定義",
+			"其他項目的研究結果指出某個項目排定的地點",
+			"照該項目審核標準的定義",
 			"跨項目衝突",
-			"退回景點項目改排",
+			"退回排定該地點的項目",
 			"problem 寫明下游查到的歇業依據",
-			"景點項目有能推翻的佐證就不退回",
+			"該項目有能推翻的佐證就不退回",
 			"並列兩邊的依據",
+			"購物清單上的店有歇業跡象",
+			"加進 todos",
+			"請擁有者出發前確認或從清單拿掉",
 		]) {
 			expect(rubric).toContain(keyword);
 		}
+		expect(rubric).not.toContain("景點項目排定的景點或雨天備案有歇業跡象");
 	});
 
 	it("餐廳的研究範圍：每天只選一家午餐與一家晚餐，在當天景點或住宿附近，不查早餐點心與備用餐廳，機上或住宿已含的餐不用查", () => {
@@ -245,7 +262,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		}
 	});
 
-	it("餐廳的研究要點涵蓋獨立來源、刷評價檢查結果、來源矛盾、營業時間、家庭條件與仍在營業的第二佐證", () => {
+	it("餐廳的研究要點涵蓋獨立來源、刷評價檢查結果、來源矛盾、營業時間、家庭條件", () => {
 		const brief = find("restaurants").researchBrief;
 		for (const keyword of [
 			"每個來源都要附網址與讀取日期",
@@ -265,10 +282,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"未取得",
 			"「未列」並建議出發前致電或查官方頁",
 			"不推估",
-			"第二個佐證",
 			"每家列出每人價格帶並附幣別",
-			"官方社群 6 個月內有日期的貼文",
-			"未確認",
 		]) {
 			expect(brief).toContain(keyword);
 		}
@@ -284,12 +298,13 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"主流平台無法讀取時，其他來源達 2 個即可",
 			"(4) 營業時間沒有來源，或排定那天公休、營業時間對不上報告寫的用餐時段",
 			"(5) 沒寫從前一個安排過去的交通方式與概略時間，或這段時間讓用餐或下一個安排趕不上",
-			"(6) 仍在營業只靠「沒有閉店公告」，沒有第二個佐證又沒有標為未確認",
-			"(7) 家庭條件（可否帶小孩、兒童椅、預約、排隊時間、公休日；需求有提到推嬰兒車或行動不便時加上嬰兒車能否推進店內，查不到要寫不違反需求的替代做法）",
-			"(8) 某家沒有寫出刷評價檢查結果，或報告裡引用的內容彼此矛盾卻只寫了其中一邊",
-			"(9) 逐字複製評論，或引用 Tabelog 日文版網址（不是 tabelog.com/en/）",
-			"(10) 評分或評論數沒有任何來源，卻寫了推估的數字而不是「未取得」",
-			"寫進建議，不退回，但符合 (1)～(10) 的仍不通過",
+			"(6) 排定的餐廳沒有仍在營業的佐證、又沒有標「仍在營業未確認」",
+			"(7) 排定的餐廳有歇業跡象、卻沒有能推翻它的佐證",
+			"(8) 家庭條件（可否帶小孩、兒童椅、預約、排隊時間、公休日；需求有提到推嬰兒車或行動不便時加上嬰兒車能否推進店內，查不到要寫不違反需求的替代做法）",
+			"(9) 某家沒有寫出刷評價檢查結果，或報告裡引用的內容彼此矛盾卻只寫了其中一邊",
+			"(10) 逐字複製評論，或引用 Tabelog 日文版網址（不是 tabelog.com/en/）",
+			"(11) 評分或評論數沒有任何來源，卻寫了推估的數字而不是「未取得」",
+			"寫進建議，不退回，但符合 (1)～(11) 的仍不通過",
 			"審核員自己另外看到的刷評價疑慮或另外找到的來源矛盾",
 		]) {
 			expect(rubric).toContain(keyword);
@@ -302,11 +317,11 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		);
 	});
 
-	it("統整的標準：午餐晚餐採用餐廳項目的結果並帶上刷評價疑慮與營業未確認的標示，早餐與點心不查、不當成缺口（sandbox15 統整員把沒查餐廳列為缺口而停下）", () => {
+	it("統整的標準：午餐晚餐採用餐廳項目的結果並帶上刷評價疑慮的標示，早餐與點心不查、不當成缺口（sandbox15 統整員把沒查餐廳列為缺口而停下）", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		const rubric = result.value.integratorRubric;
 		expect(rubric).toContain(
-			"午餐與晚餐採用餐廳項目的結果，刷評價有疑慮或仍在營業未確認的店，要在該餐的說明寫明；早餐、點心與餐廳項目列為不用查的那一餐都不查，不要當成缺口，這些餐費可以概估並註明是估算",
+			"午餐與晚餐採用餐廳項目的結果，刷評價有疑慮的店，要在該餐的說明寫明；早餐、點心與餐廳項目列為不用查的那一餐都不查，不要當成缺口，這些餐費可以概估並註明是估算",
 		);
 	});
 
@@ -339,7 +354,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		for (const keyword of [
 			"只有會讓行程走不通或資訊不可信的問題才不通過",
 			"需求沒有購物清單而寫「需求沒有購物清單，不查」不算缺漏",
-			"以下寫進建議，不退回，但符合 (1)～(5) 的仍不通過",
+			"以下寫進建議，不退回，但符合 (1)～(7) 的仍不通過",
 			"(1) 排進時間軸的店沒有營業時間來源",
 			"有空再去的店查不到營業時間寫「未取得」可以接受",
 			"(5) 需求有提到推嬰兒車或行動不便時，店家沒有寫嬰兒車能否推進店內與無階梯動線",
@@ -381,7 +396,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"(4) 缺代表處或當地緊急電話",
 			"(5) 缺住宿或任一排定景點的當地語言地址",
 			"(6) 擁有者在需求提供的資訊沒有放進來，或來源沒有填需求編號",
-			"以下寫進建議，不退回，但符合 (1)～(6) 的仍不通過",
+			"以下寫進建議，不退回，但符合 (1)～(8) 的仍不通過",
 		]) {
 			expect(rubric).toContain(keyword);
 		}
