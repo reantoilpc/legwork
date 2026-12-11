@@ -381,12 +381,18 @@ export class ResearchSession {
 							"只剩要問擁有者的問題，重查無法解決",
 						]);
 					}
+					const problemsReviewedAgainst = baseline?.problems ?? null;
 					problems = reviewProblems(verdict, unmet);
 					baseline = { research, problems };
 					if (
 						round < limits.maxRounds &&
 						previousVerdict &&
-						!madeProgress(previousVerdict, verdict, requirements)
+						!madeProgress(
+							previousVerdict,
+							verdict,
+							requirements,
+							problemsReviewedAgainst,
+						)
 					) {
 						runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
 						return stuck(round, "no-progress", problems);
@@ -580,14 +586,25 @@ function reviewAssumptions(
 }
 
 /**
- * 沒達成的需求和上一輪完全相同才算沒有進展；有需求變成達成，或出現新的沒達成需求（安排改了），都照常重查。
- * fixes 條數不列入：研究員換了安排後審核員常挑出新問題（#65 沙箱實跑）。
+ * 有進展的情況：沒達成的需求和上一輪不同（有需求變成達成，或出現新的沒達成需求，即安排改了），
+ * 或審核員回報上一輪退回的問題至少修好一條。fixes 條數不列入：研究員換了安排後審核員常挑出新問題（#65 沙箱實跑）。
+ * 回報欄位缺漏、或條數和 reviewedProblems 對不上時視為沒回報，只比需求集合。
  */
 function madeProgress(
 	previous: ReviewVerdict,
 	current: ReviewVerdict,
 	requirements: Requirement[],
+	reviewedProblems: string[] | null,
 ): boolean {
+	const report = current.previousProblemsFixed;
+	if (
+		report &&
+		reviewedProblems &&
+		report.length === reviewedProblems.length &&
+		report.some((entry) => entry.fixed)
+	) {
+		return true;
+	}
 	const ids = (verdict: ReviewVerdict) =>
 		unmetRequirements(verdict, requirements).map((r) => r.id);
 	const before = ids(previous);
@@ -724,6 +741,7 @@ export function reviewPrompt(
 					`最近一次審核的研究結果：\n${JSON.stringify(baseline.research)}`,
 					`當時退回的問題：\n${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
 					"這是重審，請比對最近一次審核的研究結果與下方研究結果，找出這輪改了哪些地方，審核重點放在：當時退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
+					"另外要填 previousProblemsFixed：依上面「當時退回的問題」的順序，每個問題一筆（problem 照抄該問題，fixed 填這輪有沒有修好），條數要和上面的問題一樣多。",
 				].join("\n")
 			: "",
 		`研究結果：\n${JSON.stringify(research)}`,

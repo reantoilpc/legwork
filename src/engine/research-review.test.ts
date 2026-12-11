@@ -437,6 +437,123 @@ describe("研究與審核迴圈", () => {
 			});
 		});
 
+		describe("審核員回報上一輪退回的問題修好沒", () => {
+			const fixedReport = (fixed: boolean[], problems: string[]) =>
+				fixed.map((isFixed, index) => ({
+					problem: problems[index] ?? "",
+					fixed: isFixed,
+				}));
+
+			it("沒達成的需求沒變，但審核員回報上一輪的問題修好了，照常重查（sandbox20）", async () => {
+				const { run, calls } = runtime({
+					review: {
+						restaurants: [
+							failing("restaurants"),
+							failing("restaurants", {
+								fixes: ["補上地址"],
+								previousProblemsFixed: fixedReport(
+									[true],
+									["補上營業時間的來源"],
+								),
+							}),
+							failing("restaurants", {
+								fixes: ["補上地址"],
+								previousProblemsFixed: fixedReport([false], ["補上地址"]),
+							}),
+						],
+					},
+				});
+
+				const result = await run({ limits: { maxRounds: 4 } });
+
+				expect(researchRounds(calls)).toBe(3);
+				expect(item(result, "restaurants")).toMatchObject({
+					status: "stuck",
+					rounds: 3,
+					stopReason: "no-progress",
+				});
+			});
+
+			it("沒達成的需求沒變，審核員回報上一輪的問題一條都沒修好，第 2 輪就停", async () => {
+				const { run, calls } = runtime({
+					review: {
+						restaurants: [
+							failing("restaurants"),
+							failing("restaurants", {
+								previousProblemsFixed: fixedReport(
+									[false],
+									["補上營業時間的來源"],
+								),
+							}),
+						],
+					},
+				});
+
+				const result = await run({ limits: { maxRounds: 3 } });
+
+				expect(researchRounds(calls)).toBe(2);
+				expect(item(result, "restaurants")).toMatchObject({
+					rounds: 2,
+					stopReason: "no-progress",
+				});
+			});
+
+			it("回報的條數和上一輪退回的問題對不上時，不算有進展，照需求集合判斷", async () => {
+				const { run, calls } = runtime({
+					review: {
+						restaurants: [
+							failing("restaurants"),
+							failing("restaurants", {
+								previousProblemsFixed: fixedReport(
+									[true, true],
+									["補上營業時間的來源", "多出來的"],
+								),
+							}),
+						],
+					},
+				});
+
+				const result = await run({ limits: { maxRounds: 3 } });
+
+				expect(researchRounds(calls)).toBe(2);
+				expect(item(result, "restaurants")).toMatchObject({
+					stopReason: "no-progress",
+				});
+			});
+
+			it("審核員沒有回報時（舊格式），照需求集合判斷", async () => {
+				const { run, calls } = runtime({
+					review: { restaurants: [failing("restaurants")] },
+				});
+
+				await run({ limits: { maxRounds: 3 } });
+
+				expect(researchRounds(calls)).toBe(2);
+			});
+
+			it("第 1 輪審核提示詞不要求回報；重審提示詞要求每個上一輪退回的問題都回報修好沒", async () => {
+				const { run, calls } = runtime({
+					review: {
+						restaurants: [
+							failing("restaurants", {
+								fixes: ["補上營業時間的來源", "補上地址"],
+							}),
+							passing("restaurants"),
+						],
+					},
+				});
+
+				await run();
+
+				const reviews = calls
+					.filter((c) => c.itemId === "restaurants" && c.role === "review")
+					.map((c) => c.prompt);
+				expect(reviews[0]).not.toContain("previousProblemsFixed");
+				expect(reviews[1]).toContain("previousProblemsFixed");
+				expect(reviews[1]).toContain("依上面「當時退回的問題」的順序");
+			});
+		});
+
 		it("最後一輪沒有進展時算輪數用完，不算提早停", async () => {
 			const { run } = runtime({
 				review: { restaurants: [failing("restaurants")] },
