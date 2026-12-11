@@ -110,7 +110,7 @@ function failing(
 }
 
 /**
- * 需求都已達成、只剩阻擋問題，程式無法判斷進展而照常重查到輪數上限；
+ * 需求都已達成、只剩阻擋問題，而且審核員沒回報上一輪的問題修好沒，程式無法判斷進展而照常重查到輪數上限；
  * 每輪阻擋問題少一條，最後一輪只剩「補上營業時間的來源」。
  */
 function improving(itemId: string, rounds: number): ReviewVerdict[] {
@@ -344,7 +344,7 @@ describe("研究與審核迴圈", () => {
 				],
 			],
 			[
-				"上一輪需求都已達成、只剩阻擋問題（無從比較進展）",
+				"上一輪需求都已達成、只剩阻擋問題，審核員沒回報修好沒（無從比較進展）",
 				[
 					failing("restaurants", { checks: passing("restaurants").checks }),
 					failing("restaurants", { checks: passing("restaurants").checks }),
@@ -546,14 +546,18 @@ describe("研究與審核迴圈", () => {
 				});
 			});
 
-			it("需求都已達成、只剩 fixes，審核員沒回報時無從比較，照常重查", async () => {
+			it("審核員回報一條都沒修好，但出現新的沒達成需求（安排改了）時照常重查", async () => {
 				const met = { checks: passing("restaurants").checks };
 				const { run, calls } = runtime({
 					review: {
 						restaurants: [
 							failing("restaurants", met),
-							failing("restaurants", met),
-							failing("restaurants", met),
+							failing("restaurants", {
+								previousProblemsFixed: [
+									{ problem: "補上營業時間的來源", fixed: false },
+								],
+							}),
+							passing("restaurants"),
 						],
 					},
 				});
@@ -562,7 +566,8 @@ describe("研究與審核迴圈", () => {
 
 				expect(researchRounds(calls)).toBe(3);
 				expect(item(result, "restaurants")).toMatchObject({
-					stopReason: "max-rounds",
+					status: "passed",
+					rounds: 3,
 				});
 			});
 
