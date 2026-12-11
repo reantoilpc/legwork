@@ -23,7 +23,7 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 		expect(result.ok ? [] : result.issues).toEqual([]);
 	});
 
-	it("有景點、交通、餐廳、購物、實用資訊、天氣六個研究項目，購物依賴景點與餐廳、實用資訊依賴景點、天氣不依賴", () => {
+	it("有景點、交通、餐廳、購物、實用資訊、票券預購、天氣七個研究項目，購物依賴景點與餐廳、實用資訊依賴景點、票券預購依賴景點與交通、天氣不依賴", () => {
 		if (!result.ok) throw new Error("套件應該通過驗證");
 		expect(result.value.items.map((item) => item.id)).toEqual([
 			"sights",
@@ -31,8 +31,11 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"restaurants",
 			"shopping",
 			"practical",
+			"tickets",
 			"weather",
 		]);
+		expect(find("tickets").title).toBe("票券預購");
+		expect(find("tickets").dependsOn).toEqual(["sights", "transport"]);
 		expect(find("shopping").dependsOn).toEqual(["sights", "restaurants"]);
 		expect(find("practical").dependsOn).toEqual(["sights"]);
 		expect(find("weather").dependsOn).toBeUndefined();
@@ -402,6 +405,60 @@ describe("引擎 skill 內附的旅行最小套件", () => {
 			"(5) 缺住宿或任一排定景點的當地語言地址",
 			"(6) 擁有者在需求提供的資訊沒有放進來，或來源沒有填需求編號",
 			"以下寫進建議，不退回，但符合 (1)～(8) 的仍不通過",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+	});
+
+	it("票券預購：只列非預購不可的票，交通票券只查交通已決定買的，寫明開賣時間、官方購票連結與實名要準備什麼，不收集個資、不做任何訂購動作（#20）", () => {
+		const { researchBrief, rubric } = find("tickets");
+		for (const keyword of [
+			"必須預約、要指定日期或時段、常賣完",
+			"現場買得到的不列",
+			"交通項目已決定要買的票券",
+			"已排定景點的票",
+			"開賣時間",
+			"官方購票連結",
+			"官方網站指定或連結的售票管道",
+			"不是代售或轉售網站",
+			"需要指定席或座位預約、常賣完的車票（例如新幹線指定席）",
+			"官方未說明",
+			"是否實名",
+			"要準備哪些資料",
+			"不收集、不保存任何實際的個人資料",
+			"不登入、不加入購物車、不送出表單、不付款",
+			"查不到開賣時間時標為推論並寫出推論依據",
+			"不需要預購任何票券時，報告寫明「沒有需要預購的票券」，這不是缺口",
+		]) {
+			expect(researchBrief).toContain(keyword);
+		}
+		for (const keyword of [
+			"只有會讓行程走不通或資訊不可信的問題才不通過：(1)",
+			"以下寫進建議，不退回，但符合 (1)～(4) 的仍不通過：列了現場買得到的票或交通項目沒有決定要買的交通票券",
+			"官方網站指定或連結的售票管道",
+			"官方未說明",
+			"(4) 研究結果有登入、加入購物車、送出表單或付款等訂購動作",
+			"以研究員記錄的讀取結果為準，審核員自己讀不到某個網址不據此退回",
+			"沒有需要預購的票券而寫明「沒有需要預購的票券」不算缺漏",
+			"實名",
+		]) {
+			expect(rubric).toContain(keyword);
+		}
+		expect(rubric).not.toContain("請研究員拿掉");
+	});
+
+	it("統整的標準：每個預購票券寫進 todos，填 salesOpenAt、官方連結與 detail 的實名資訊，開賣時間是推論時 provenance 與說明要反映，沒有預購票券不是缺口（#20）", () => {
+		if (!result.ok) throw new Error("套件應該通過驗證");
+		const rubric = result.value.integratorRubric;
+		for (const keyword of [
+			"票券預購項目的每一個票券各寫成 todos 的一筆",
+			"salesOpenAt 填開賣時間",
+			"links 放官方購票連結",
+			"detail 寫實名與要準備的資料",
+			"開賣時間是推論時 provenance status 標 unconfirmed",
+			"沒有需要預購的票券不是缺口",
+			"知道時刻就用帶時差的格式，例如 2027-01-10T10:00:00+09:00，不要寫 Asia/Tokyo 這類時區名稱",
+			"研究顯示現場買得到的票，以及交通項目沒有決定要買的交通票券，不寫進 todos",
 		]) {
 			expect(rubric).toContain(keyword);
 		}
