@@ -6894,7 +6894,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       })
     ),
     /** 不影響行程可行性、補上會更好的細節；不妨礙通過，會轉成行前待辦。 */
-    suggestions: array(NonEmptyText)
+    suggestions: array(NonEmptyText),
+    /** 重審（提示詞帶有「當時退回的問題」）時填：依該清單的順序，每個問題一筆，回報這輪修好了沒；第一輪審核不填。`problem` 抄自該清單，供對照與日後稽核規劃結果；引擎只用條數與 `fixed`。 */
+    previousProblemsFixed: array(strictObject({ problem: NonEmptyText, fixed: boolean2() })).optional()
   }).superRefine((verdict, ctx) => {
     reportDuplicates(verdict.checks, "requirementId", ctx, ["checks"]);
     if (!verdict.pass) return;
@@ -7275,9 +7277,15 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
                 "只剩要問擁有者的問題，重查無法解決"
               ]);
             }
+            const reviewedProblems = baseline?.problems ?? null;
             problems = reviewProblems(verdict, unmet);
             baseline = { research, problems };
-            if (round < limits.maxRounds && previousVerdict && !madeProgress(previousVerdict, verdict, requirements)) {
+            if (round < limits.maxRounds && previousVerdict && !madeProgress(
+              previousVerdict,
+              verdict,
+              requirements,
+              reviewedProblems
+            )) {
               runtime.log(`${item.title} 第 ${round} 輪沒有進展，停止重查`);
               return stuck(round, "no-progress", problems);
             }
@@ -7412,10 +7420,13 @@ ${formatIssueList(issues)}`;
       ...note
     }));
   }
-  function madeProgress(previous, current, requirements) {
+  function madeProgress(previous, current, requirements, reviewedProblems) {
+    const report = current.previousProblemsFixed;
+    const validReport = report !== void 0 && reviewedProblems !== null && report.length === reviewedProblems.length;
+    if (validReport && report.some((entry) => entry.fixed)) return true;
     const ids = (verdict) => unmetRequirements(verdict, requirements).map((r) => r.id);
     const before = ids(previous);
-    if (before.length === 0) return true;
+    if (before.length === 0 && !validReport) return true;
     const after = new Set(ids(current));
     return after.size !== before.length || before.some((id) => !after.has(id));
   }
@@ -7503,7 +7514,8 @@ ${item.rubric}`,
 ${JSON.stringify(baseline.research)}`,
         `當時退回的問題：
 ${baseline.problems.map((p) => `- ${p}`).join("\n")}`,
-        "這是重審，請比對最近一次審核的研究結果與下方研究結果，找出這輪改了哪些地方，審核重點放在：當時退回的問題有沒有修好、這輪改動的地方有沒有新問題。"
+        "這是重審，請比對最近一次審核的研究結果與下方研究結果，找出這輪改了哪些地方，審核重點放在：當時退回的問題有沒有修好、這輪改動的地方有沒有新問題。",
+        "另外要填 previousProblemsFixed：依上面「當時退回的問題」的順序，每個問題一筆（problem 照抄該問題，fixed 填這輪有沒有修好），條數要和上面的問題一樣多。"
       ].join("\n") : "",
       `研究結果：
 ${JSON.stringify(research)}`,
